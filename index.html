@@ -16,6 +16,10 @@
 [hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Arial,Helvetica,sans-serif;overflow-x:clip}
 .wrap{max-width:1240px;margin:0 auto;padding:20px max(3vw,14px) 60px}
+a{color:var(--acc)}
+.nav{display:flex;gap:6px;margin-bottom:14px;flex-wrap:wrap}
+.nav a,.nav span{padding:8px 14px;border-radius:20px;font-size:14px;text-decoration:none;color:var(--ink);border:1px solid var(--line);background:var(--panel)}
+.nav span{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:bold}
 h1{font-size:26px;line-height:1.1;margin:0 0 4px}
 .sub{color:var(--mut);margin:0 0 16px;font-size:14px}
 .bar{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,2fr) auto;gap:14px;align-items:stretch;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px}
@@ -51,6 +55,7 @@ textarea{min-height:150px;font-size:14px;font-family:Arial,Helvetica,sans-serif}
 </head>
 <body>
 <div class="wrap">
+  <nav class="nav" aria-label="Pages"><span aria-current="page">Single game</span><a href="overview.html">Overview of several games</a></nav>
   <h1>Match report builder</h1>
   <p class="sub">Drop a game CSV from the tagging tool, add the final score and export a three-page PDF.</p>
 
