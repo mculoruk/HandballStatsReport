@@ -13,6 +13,7 @@
 :root{color-scheme:light dark;--bg:light-dark(#e9eef4,#0e1722);--ink:light-dark(#122033,#e6edf5);--mut:light-dark(#5b6878,#9fb0c3);--panel:light-dark(#ffffff,#162334);--line:light-dark(#d5dde7,#2a3a50);--acc:#2f6fdf}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Arial,Helvetica,sans-serif;overflow-x:clip}
 .wrap{max-width:1240px;margin:0 auto;padding:20px max(3vw,14px) 60px}
 h1{font-size:26px;line-height:1.1;margin:0 0 4px}
@@ -26,7 +27,7 @@ label{display:flex;flex-direction:column;font-size:12px;color:var(--mut);gap:3px
 input,select,textarea{font:inherit;font-size:16px;color:var(--ink);background:transparent;border:1px solid var(--line);border-radius:6px;padding:7px 8px;min-height:40px}
 input:focus-visible,textarea:focus-visible,button:focus-visible,.drop:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 .score{display:flex;align-items:center;gap:6px}.score input{width:100%;text-align:center}
-.chk{flex-direction:row;align-items:center;gap:8px;font-size:13px;color:var(--ink)}.chk input{min-height:auto;width:18px;height:18px}
+.chk{flex-direction:row;align-items:center;gap:8px;font-size:13px;color:var(--ink);grid-column:1/-1}.chk input{min-height:auto;width:18px;height:18px;padding:0;flex:none;margin:0}
 .go{display:flex;flex-direction:column;gap:8px;justify-content:center;min-width:170px}
 button{font:inherit;font-weight:bold;border:0;border-radius:8px;padding:12px 16px;min-height:44px;background:var(--acc);color:#fff;cursor:pointer}
 button:disabled{opacity:.55;cursor:default}
@@ -39,18 +40,19 @@ summary{cursor:pointer;padding:12px 14px;font-weight:bold;min-height:44px}
 textarea{min-height:150px;font-size:14px;font-family:Arial,Helvetica,sans-serif}
 .corr{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:4px 14px;font-size:14px}
 .corr label{flex-direction:row;align-items:center;gap:8px;color:var(--ink);font-size:14px;min-height:32px}
-.corr input{min-height:auto;width:18px;height:18px}
+.corr input{min-height:auto;width:18px;height:18px;padding:0;flex:none;margin:0}
 .sheets{display:grid;gap:22px;margin-top:22px}
 .sheet{background:#fff;border-radius:4px;box-shadow:0 2px 14px rgba(0,0,0,.18);overflow:hidden}
 .sheet svg{display:block;width:100%;height:auto}
 .hint{font-size:13px;color:var(--mut)}
+.empty{margin-top:22px;border:2px dashed var(--line);border-radius:10px;padding:48px 20px;text-align:center;display:flex;flex-direction:column;gap:6px;color:var(--mut)}.empty b{color:var(--ink);font-size:18px}
 @media(max-width:760px){.bar{grid-template-columns:minmax(0,1fr)}}
 </style>
 </head>
 <body>
 <div class="wrap">
   <h1>Match report builder</h1>
-  <p class="sub">Drop a game CSV from the tagging tool, add the final score and export a three-page PDF. Opens with the Ivanić game as an example.</p>
+  <p class="sub">Drop a game CSV from the tagging tool, add the final score and export a three-page PDF.</p>
 
   <div class="bar">
     <div class="drop" id="drop" tabindex="0" role="button" aria-label="Choose or drop a CSV file">
@@ -70,9 +72,8 @@ textarea{min-height:150px;font-size:14px;font-family:Arial,Helvetica,sans-serif}
       <div class="msg" id="msg">Preparing export…</div>
     </div>
   </div>
-  <div class="warn" id="warn" hidden></div>
 
-  <details id="corrBox">
+  <details id="corrBox" hidden>
     <summary id="corrSum">Corrections: leave out wrongly logged events</summary>
     <div class="dbody"><p class="hint">Tick an event to leave it out of the report. Use this when the logged goals don't match the official score.</p><div class="corr" id="corr"></div></div>
   </details>
@@ -87,12 +88,12 @@ textarea{min-height:150px;font-size:14px;font-family:Arial,Helvetica,sans-serif}
   </details>
 
   <div class="sheets" id="sheets" aria-live="polite"></div>
+  <div class="empty" id="empty"><b>No game loaded yet</b><span>Drop a CSV export above, or click the box to choose one. The report appears here.</span></div>
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script>
 {
-const SAMPLE_CSV = "Utakmica;Poluvrijeme;Vrijeme;Sekunde;Igrac;Asistent;Ishod;Blok;Zona;X_m;Y_m;Izvor_lokacije;Gol_pozicija;Minuta\n\"Ivanic\";1;00:21;21;;;PROTIVNIK_OKVIR;;;;;;;1\n\"Ivanic\";1;00:53;53;2;;PROMASAJ;0;3p;9,1;6,4;dodir;MR;1\n\"Ivanic\";1;01:23;83;;;PROTIVNIK_OKVIR;;;;;;;2\n\"Ivanic\";1;01:49;109;7;;GOL;0;3p;6,6;6,3;dodir;BR;2\n\"Ivanic\";1;02:20;140;;;PROTIVNIK_IZVAN;;;;;;;3\n\"Ivanic\";1;02:32;152;21;7;GOL;0;2k;2,8;3,1;dodir;BR;3\n\"Ivanic\";1;03:06;186;;;PROTIVNIK_OKVIR;;;;;;;4\n\"Ivanic\";1;04:06;246;21;;GOL;0;7p;10;7;gumb;BL;5\n\"Ivanic\";1;04:33;273;;;PROTIVNIK_OKVIR;;;;;;;5\n\"Ivanic\";1;04:44;284;19;;PROMASAJ;2;3v;10,4;8,5;dodir;TL;5\n\"Ivanic\";1;05:30;330;;;PROTIVNIK_OKVIR;;;;;;;6\n\"Ivanic\";1;05:45;345;7;;PROMASAJ;1;3v;12,2;9,2;dodir;BC;6\n\"Ivanic\";1;06:11;371;;;PROTIVNIK_OKVIR;;;;;;;7\n\"Ivanic\";1;06:51;411;21;7;GOL;0;2k;2,5;2,6;dodir;TL;7\n\"Ivanic\";1;07:46;466;1;;OBRANA;;;;;zona;;8\n\"Ivanic\";1;08:19;499;17;;TEHNICKA;;;;;zona;;9\n\"Ivanic\";1;08:45;525;;;PROTIVNIK_OKVIR;;;;;;;9\n\"Ivanic\";1;08:55;535;7;;GOL;1;3p;4,9;7,1;dodir;MR;9\n\"Ivanic\";1;09:36;576;1;;OBRANA;;;;;zona;;10\n\"Ivanic\";1;09:55;595;11;;PROMASAJ;0;2k;17,2;3,1;dodir;MR;10\n\"Ivanic\";1;10:22;622;11;19;GOL;0;3p;11,5;6,4;dodir;ML;11\n\"Ivanic\";1;10:57;657;1;;OBRANA;;;;;zona;;11\n\"Ivanic\";1;11:00;660;;;PROTIVNIK_OKVIR;;;;;;;12\n\"Ivanic\";1;11:09;669;11;;PROMASAJ;0;1k;17,8;1,8;dodir;ML;12\n\"Ivanic\";1;11:29;689;7;;GOL;0;3v;16,3;6,9;dodir;TL;12\n\"Ivanic\";1;12:19;739;19;;PROMASAJ;1;3v;11,9;8,4;dodir;BR;13\n\"Ivanic\";1;12:57;777;;;PROTIVNIK_OKVIR;;;;;;;13\n\"Ivanic\";1;13:41;821;7;;PROMASAJ;0;3v;5,8;8,4;dodir;BR;14\n\"Ivanic\";1;14:31;871;;;PROTIVNIK_OKVIR;;;;;;;15\n\"Ivanic\";1;14:43;883;11;19;GOL;0;2k;17;3,4;dodir;TR;15\n\"Ivanic\";1;15:25;925;1;;OBRANA;;;;;zona;;16\n\"Ivanic\";1;15:35;935;7;;PROMASAJ;0;2k;4,6;4,9;dodir;BL;16\n\"Ivanic\";1;16:26;986;7;;GOL;0;3p;10;7,4;dodir;MR;17\n\"Ivanic\";1;16:42;1002;;;PROTIVNIK_OKVIR;;;;;;;17\n\"Ivanic\";1;16:53;1013;19;;GOL;1;3v;12;8,4;dodir;BL;17\n\"Ivanic\";1;17:28;1048;;;PROTIVNIK_OKVIR;;;;;;;18\n\"Ivanic\";1;17:45;1065;11;17;GOL;0;2k;16,8;3,9;dodir;MR;18\n\"Ivanic\";1;18:16;1096;;;PROTIVNIK_IZVAN;;;;;;;19\n\"Ivanic\";1;18:52;1132;17;;PROMASAJ;0;3v;12,8;8,9;dodir;MR;19\n\"Ivanic\";1;19:44;1184;;;PROTIVNIK_OKVIR;;;;;;;20\n\"Ivanic\";1;20:27;1227;7;;TEHNICKA;;;;;zona;;21\n\"Ivanic\";1;21:26;1286;19;;PROMASAJ;1;3v;11,5;9,1;dodir;TC;22\n\"Ivanic\";1;21:46;1306;;;PROTIVNIK_OKVIR;;;;;;;22\n\"Ivanic\";1;22:15;1335;7;;GOL;1;3v;8,9;8,5;dodir;MR;23\n\"Ivanic\";1;23:28;1408;11;;GOL;0;7p;10;7;gumb;BR;24\n\"Ivanic\";1;23:59;1439;11;7;GOL;0;2k;17,2;3,4;dodir;BR;24\n\"Ivanic\";1;25:15;1515;1;;OBRANA;;;;;zona;;26\n\"Ivanic\";1;26:14;1574;11;;PROMASAJ;0;7p;10;7;gumb;TC;27\n\"Ivanic\";1;26:44;1604;;;PROTIVNIK_OKVIR;;;;;;;27\n\"Ivanic\";1;27:00;1620;17;7;GOL;0;3p;13,5;6,4;dodir;BL;28\n\"Ivanic\";1;27:34;1654;;;PROTIVNIK_OKVIR;;;;;;;28\n\"Ivanic\";1;27:50;1670;17;;GOL;0;3p;13,9;6,2;dodir;ML;28\n\"Ivanic\";1;29:09;1749;;;PROTIVNIK_OKVIR;;;;;;;30\n\"Ivanic\";1;29:42;1782;17;;PROMASAJ;0;3v;15,5;7,7;dodir;OUT;30\n\"Ivanic\";2;30:31;1831;11;;PROMASAJ;0;2k;16,8;3,6;dodir;BR;31\n\"Ivanic\";2;30:58;1858;;;PROTIVNIK_OKVIR;;;;;;;31\n\"Ivanic\";2;32:04;1924;;;PROTIVNIK_OKVIR;;;;;;;33\n\"Ivanic\";2;32:48;1968;2;17;GOL;0;3p;10,6;6,7;dodir;BC;33\n\"Ivanic\";2;33:52;2032;21;;GOL;0;7p;10;7;gumb;BR;34\n\"Ivanic\";2;34:34;2074;12;;OBRANA;;;;;zona;;35\n\"Ivanic\";2;34:42;2082;11;;PROMASAJ;0;3g;;;gumb;OUT;35\n\"Ivanic\";2;36:02;2162;;;PROTIVNIK_OKVIR;;;;;;;37\n\"Ivanic\";2;36:57;2217;8;;PROMASAJ;0;3v;15;8,3;dodir;OUT;37\n\"Ivanic\";2;37:26;2246;12;;OBRANA;;;;;zona;;38\n\"Ivanic\";2;38:06;2286;10;;TEHNICKA;;;;;zona;;39\n\"Ivanic\";2;38:47;2327;;;PROTIVNIK_OKVIR;;;;;;;39\n\"Ivanic\";2;39:26;2366;19;;PROMASAJ;1;3v;12,4;8,9;dodir;ML;40\n\"Ivanic\";2;39:54;2394;;;PROTIVNIK_OKVIR;;;;;;;40\n\"Ivanic\";2;40:26;2426;7;;GOL;0;3p;14,2;5,9;dodir;MR;41\n\"Ivanic\";2;40:54;2454;;;PROTIVNIK_OKVIR;;;;;;;41\n\"Ivanic\";2;41:03;2463;7;;TEHNICKA;;;;;zona;;42\n\"Ivanic\";2;41:39;2499;12;;OBRANA;;;;;zona;;42\n\"Ivanic\";2;42:11;2531;19;7;GOL;0;2k;4,2;4,5;dodir;BR;43\n\"Ivanic\";2;43:24;2604;7;;GOL;0;3g;;;gumb;MC;44\n\"Ivanic\";2;43:57;2637;;;PROTIVNIK_OKVIR;;;;;;;44\n\"Ivanic\";2;44:30;2670;7;;GOL;0;3v;6;8;dodir;TC;45\n\"Ivanic\";2;45:31;2731;12;;OBRANA;;;;;zona;;46\n\"Ivanic\";2;46:04;2764;7;;TEHNICKA;;;;;zona;;47\n\"Ivanic\";2;46:13;2773;;;PROTIVNIK_OKVIR;;;;;;;47\n\"Ivanic\";2;46:45;2805;19;;GOL;1;3v;11,4;8,9;dodir;TL;47\n\"Ivanic\";2;47:18;2838;;;PROTIVNIK_OKVIR;;;;;;;48\n\"Ivanic\";2;47:49;2869;2;8;GOL;0;3p;13,1;6,3;dodir;MR;48\n\"Ivanic\";2;48:36;2916;12;;OBRANA;;;;;zona;;49\n\"Ivanic\";2;49:27;2967;19;;PROMASAJ;0;3v;8,7;8;dodir;MC;50\n\"Ivanic\";2;49:57;2997;;;PROTIVNIK_OKVIR;;;;;;;50\n\"Ivanic\";2;50:58;3058;7;;PROMASAJ;1;3v;10,8;8,9;dodir;TR;51\n\"Ivanic\";2;52:46;3166;10;;TEHNICKA;;;;;zona;;53\n\"Ivanic\";2;54:15;3255;7;;PROMASAJ;1;3v;6,9;8,7;dodir;OUT;55\n\"Ivanic\";2;55:39;3339;19;;GOL;0;3v;10,7;9;dodir;BR;56\n\"Ivanic\";2;56:10;3370;;;PROTIVNIK_IZVAN;;;;;;;57\n\"Ivanic\";2;56:28;3388;7;;PROMASAJ;0;3v;8,8;9,3;dodir;BL;57\n\"Ivanic\";2;56:58;3418;12;;OBRANA;;;;;zona;;57\n\"Ivanic\";2;57:10;3430;19;;TEHNICKA;;;;;zona;;58\n\"Ivanic\";2;58:26;3506;11;10;GOL;0;2k;17,8;3;dodir;TR;59\n\"Ivanic\";2;58:56;3536;1;;OBRANA;;;;;zona;;59\n\"Ivanic\";2;59:32;3572;7;;GOL;1;3v;10,6;9,1;dodir;ML;60";
 const DEFAULT_ROSTER = "1;Krivošija\n2;Rotim\n4;Trošelj\n6;Ćurak\n7;Čulo\n8;Markota\n9;Palković\n10;Krivošija\n11;Barišić\n12;Serdar\n13;Božić\n16;Stošić\n17;Jovicevic\n19;Javorček\n20;Komak\n21;Košturjak\n22;Dozet\n23;Perić\n25;Miletić\n27;Kovač";
 const DEFAULT_XG = {'3p':0.7,'3v':0.6,'2k':0.7,'3g':0.85,'1k':0.4,'7p':0.75,'4v':0.45};
 const ZONE_NAMES = {'3p':'Centre, from the line','2k':'Wing, wide angle','3v':'9 m shot','7p':'Penalty (7 m)','1k':'Wing, narrow angle','3g':'Empty net','4v':'9 m shot, wide'};
@@ -239,7 +240,7 @@ function court(S, x0, y0, wpx) {
 /* ---------- pages ---------- */
 function page1(S) {
   let s = svgOpen() + header(S, 'Summary', 'Key numbers and findings', 1);
-  const tiles = [['Goals', S.goals, S.us !== null && S.us !== S.goals ? `official ${S.us}` : 'logged'], ['Shots', S.n, `${S.blocked.length} over a block`], ['Conversion', S.conv + '%', 'goals ÷ shots'], ['xG', S.xg.toFixed(1), 'value of chances'],
+  const tiles = [['Goals', S.goals, 'scored'], ['Shots', S.n, `${S.blocked.length} over a block`], ['Conversion', S.conv + '%', 'goals ÷ shots'], ['xG', S.xg.toFixed(1), 'value of chances'],
     ['Goals − xG', sgn(S.gx), S.gx >= 0 ? 'above chances' : 'below chances'], ['Assists', S.assists, `${pct(S.assists, S.goals)}% of goals`], ['Turnovers', S.tos.length, 'technical faults'], ['GK saves', S.saves.length, S.them !== null ? `${pct(S.saves.length, S.saves.length + S.them)}% save rate` : '']];
   const tw = (W - 2 * M - 7 * 10) / 8;
   tiles.forEach(([k, v, d], i) => { const x = M + i * (tw + 10), y = 100; s += R(x, y, tw, 92, C.soft, 'rx="6"') + T(x + 12, y + 22, k, {fs: 11, c: C.mut}) + T(x + 12, y + 58, v, {fs: 30, w: 'bold', c: k === 'Goals − xG' ? (S.gx >= 0 ? C.ok : C.miss) : C.ink}) + T(x + 12, y + 80, d, {fs: 10, c: C.mut}); });
@@ -255,11 +256,10 @@ function page1(S) {
   s += table(x2, 372, [{t: 'Player', w: 170, al: 'l'}, {t: 'Goals', w: 55}, {t: 'Shots', w: 55}, {t: 'Conv.', w: 55}, {t: 'Ast', w: 28}],
     S.players.filter((p) => p.sh).slice(0, 6).map((p) => [p.who, p.g, p.sh, pct(p.g, p.sh) + '%', p.ast]));
   const notes = [];
-  if (S.us !== null && S.us !== S.goals) notes.push(`The log has ${S.goals} goals but the official score says ${S.us}. Use Corrections to leave out the wrong entry.`);
   if (state.excl.size) notes.push(`${state.excl.size} logged event${state.excl.size > 1 ? 's' : ''} left out as corrections.`);
   if ($('okvir').checked) notes.push('PROTIVNIK_OKVIR events ignored; save rate uses goals conceded from the final score.');
   if (S.unknownZones.size) notes.push(`Unknown zone code ${[...S.unknownZones].join(', ')} counted at 0.5 xG.`);
-  notes.forEach((n, i) => { s += T(M, H - 52 + i * 14, '• ' + n, {fs: 10, c: i === 0 && S.us !== null && S.us !== S.goals ? C.miss : C.mut}); });
+  notes.forEach((n, i) => { s += T(M, H - 52 + i * 14, '• ' + n, {fs: 10, c: C.mut}); });
   return s + '</svg>';
 }
 function page2(S) {
@@ -318,13 +318,11 @@ function page3(S) {
 let pages = [];
 function render() {
   const sheets = $('sheets');
+  $('empty').hidden = !!state.rows.length; $('corrBox').hidden = !state.rows.length;
   if (!state.rows.length) { sheets.replaceChildren(); $('pdf').disabled = true; return; }
   const S = build();
   pages = [page1(S), page2(S), page3(S)];
   sheets.innerHTML = pages.map((p, i) => `<div class="sheet" aria-label="Report page ${i + 1}">${p}</div>`).join('');
-  const w = $('warn');
-  if (S.us !== null && S.us !== S.goals) { w.hidden = false; w.textContent = `The log has ${S.goals} goals but the score says ${S.us}. Open Corrections below and tick the entry to leave out.`; $('corrBox').open = true; }
-  else w.hidden = true;
   renderCorr(S);
   $('pdf').disabled = !window.jspdf;
 }
@@ -392,8 +390,7 @@ if (window.claude && window.claude.use) {
 } else { $('msg').textContent = window.jspdf ? 'Ready.' : 'PDF library did not load (needs internet). Reload the page.'; }
 
 buildSettings();
-loadText(SAMPLE_CSV, 'ivanic_2026-11-30.csv');
-$('opp').value = 'Ivanić'; $('sUs').value = '26'; $('sThem').value = '30'; render();
+render();
 }
 </script>
 </body>
