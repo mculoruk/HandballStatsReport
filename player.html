@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Player report</title>
+<style>
+/* VOICE: calm coaching tool; the report pages are the hero, controls stay quiet.
+   IDEA: a player's printed file, same press as the match sheet.
+   PICTURE: the three A4 player pages, rendered live.
+   COLOUR and TYPE: white sheets on a court-blue desk, blue goals, red misses, orange xG; Arial in the sheets so the PDF matches.
+   LAYOUT: tabs, control strip with the player picker, games list, sheets below. */
+:root{color-scheme:light dark;--bg:light-dark(#e9eef4,#0e1722);--ink:light-dark(#122033,#e6edf5);--mut:light-dark(#5b6878,#9fb0c3);--panel:light-dark(#ffffff,#162334);--line:light-dark(#d5dde7,#2a3a50);--acc:#2f6fdf}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Arial,Helvetica,sans-serif;overflow-x:clip}
+.wrap{max-width:1240px;margin:0 auto;padding:20px max(3vw,14px) 60px}
+.nav{display:flex;gap:6px;margin-bottom:14px;flex-wrap:wrap}
+.nav a,.nav span{padding:8px 14px;border-radius:20px;font-size:14px;text-decoration:none;color:var(--ink);border:1px solid var(--line);background:var(--panel)}
+.nav span{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:bold}
+h1{font-size:26px;line-height:1.1;margin:0 0 4px}
+.sub{color:var(--mut);margin:0 0 16px;font-size:14px}
+.bar{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr) auto;gap:14px;align-items:stretch;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px}
+.drop{border:2px dashed var(--line);border-radius:8px;padding:12px;display:flex;flex-direction:column;justify-content:center;gap:4px;cursor:pointer;min-height:92px}
+.drop.over{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 8%,transparent)}
+.drop b{font-size:15px}.drop span{color:var(--mut);font-size:13px}
+.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px 10px;align-content:start}
+label{display:flex;flex-direction:column;font-size:12px;color:var(--mut);gap:3px}
+input,select,textarea{font:inherit;font-size:16px;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:7px 8px;min-height:40px}
+select#player{font-weight:bold;border-color:var(--acc)}
+input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-visible,.drop:focus-visible,a:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.chk{flex-direction:row;align-items:center;gap:8px;font-size:13px;color:var(--ink);grid-column:1/-1}.chk input{min-height:auto;width:18px;height:18px;padding:0;flex:none;margin:0}
+.go{display:flex;flex-direction:column;gap:8px;justify-content:center;min-width:170px}
+button{font:inherit;font-weight:bold;border:0;border-radius:8px;padding:12px 16px;min-height:44px;background:var(--acc);color:#fff;cursor:pointer}
+button:disabled{opacity:.55;cursor:default}
+button.ghost{background:transparent;color:var(--mut);border:1px solid var(--line);padding:6px 10px;min-height:36px;font-weight:normal}
+.msg{font-size:12.5px;color:var(--mut);min-height:1em}
+.games{background:var(--panel);border:1px solid var(--line);border-radius:10px;margin-top:12px}
+.games summary{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.gscroll{overflow-x:auto;padding:0 14px 12px}
+.games table{border-collapse:collapse;width:100%;font-size:14px}
+.games th{font-size:12px;color:var(--mut);text-align:left;font-weight:bold;padding:4px 6px}
+.games td{padding:4px 6px;border-top:1px solid var(--line);vertical-align:middle}
+.games td input{min-height:36px;padding:5px 7px;width:100%}
+.games td.sc{white-space:nowrap}.games td.sc input{width:56px;text-align:center}
+.games td.f{font-size:12.5px;color:var(--mut);overflow-wrap:anywhere;max-width:220px}
+details{background:var(--panel);border:1px solid var(--line);border-radius:10px;margin-top:12px}
+summary{cursor:pointer;padding:12px 14px;font-weight:bold;min-height:44px}
+.dbody{padding:0 14px 14px;display:grid;gap:12px}
+.xg{display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:8px}
+textarea{min-height:150px;font-size:14px;font-family:Arial,Helvetica,sans-serif}
+.sheets{display:grid;gap:22px;margin-top:22px}
+.sheet{background:#fff;border-radius:4px;box-shadow:0 2px 14px rgba(0,0,0,.18);overflow:hidden}
+.sheet svg{display:block;width:100%;height:auto}
+.hint{font-size:13px;color:var(--mut);margin:0 14px 12px}
+.empty{margin-top:22px;border:2px dashed var(--line);border-radius:10px;padding:48px 20px;text-align:center;display:flex;flex-direction:column;gap:6px;color:var(--mut)}.empty b{color:var(--ink);font-size:18px}
+@media(max-width:760px){.bar{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav class="nav" aria-label="Pages"><a href="index.html">Single game</a><a href="overview.html">Overview of several games</a><span aria-current="page">Player</span></nav>
+  <h1>Player report</h1>
+  <p class="sub">Uses the same games as the overview page. Pick a player to see their numbers across those games and export a three-page PDF.</p>
+
+  <div class="bar">
+    <div class="drop" id="drop" tabindex="0" role="button" aria-label="Choose or drop CSV files">
+      <b>Drop game CSVs here</b>
+      <span id="fname">or click to choose files (several at once)</span>
+      <input type="file" id="file" accept=".csv,text/csv" multiple hidden>
+    </div>
+    <div class="fields">
+      <label>Player<select id="player" aria-label="Player"></select></label>
+      <label>Our team<input id="team" value="Nexe 2"></label>
+      <label class="chk"><input type="checkbox" id="okvir" checked> Ignore PROTIVNIK_OKVIR events</label>
+    </div>
+    <div class="go">
+      <button id="pdf" disabled>Export PDF</button>
+      <div class="msg" id="msg"></div>
+    </div>
+  </div>
+
+  <details class="games" id="games" hidden>
+    <summary><span id="gsum">Games</span></summary>
+    <div class="gscroll"><table>
+      <thead><tr><th>File</th><th>Opponent</th><th>Date</th><th>Score (us : them)</th><th></th></tr></thead>
+      <tbody id="gbody"></tbody>
+    </table></div>
+    <p class="hint">These games are shared with the overview page and remembered in this browser. <button class="ghost" id="clear">Remove all games</button></p>
+  </details>
+
+  <details>
+    <summary>Settings: xG values and roster (shared with the other pages)</summary>
+    <div class="dbody">
+      <div class="xg" id="xgBox"></div>
+      <label>Roster, one player per line as <i>number;name</i><textarea id="roster"></textarea></label>
+    </div>
+  </details>
+
+  <div class="sheets" id="sheets" aria-live="polite"></div>
+  <div class="empty" id="empty"><b>No games loaded yet</b><span>Load games here or on the overview page, then pick a player.</span></div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script>
+{
+const DEFAULT_ROSTER = "1;Krivošija\n2;Rotim\n4;Trošelj\n6;Ćurak\n7;Čulo\n8;Markota\n9;Palković\n10;Krivošija\n11;Barišić\n12;Serdar\n13;Božić\n16;Stošić\n17;Jovicevic\n19;Javorček\n20;Komak\n21;Košturjak\n22;Dozet\n23;Perić\n25;Miletić\n27;Kovač";
+const DEFAULT_XG = {'3p':0.7,'3v':0.6,'2k':0.7,'3g':0.85,'1k':0.4,'7p':0.75,'4v':0.45};
+const ZONE_NAMES = {'3p':'Centre, from the line','2k':'Wing, wide angle','3v':'9 m shot','7p':'Penalty (7 m)','1k':'Wing, narrow angle','3g':'Empty net','4v':'9 m shot, wide'};
+const ZONE_ORDER = ['3p','2k','3v','4v','7p','1k','3g'];
+const W = 1123, H = 794, M = 40, NPAGES = 3;
+const C = {ink:'#16202c', mut:'#667180', line:'#d9dee6', soft:'#f2f4f7', goal:'#2f6fdf', miss:'#d64545', xg:'#e08a1e', band:'#10263d', ok:'#1a8a3a', team:'#9aa3ad'};
+const FONT = 'Arial, Helvetica, sans-serif';
+const $ = (id) => document.getElementById(id);
+
+/* ---------- shared settings and games ---------- */
+const state = { games: [], xg: {...DEFAULT_XG}, blkAdj: 0.1, roster: DEFAULT_ROSTER, player: null };
+try {
+  const saved = JSON.parse(localStorage.getItem('mrb-settings') || 'null');
+  if (saved) { Object.assign(state.xg, saved.xg || {}); if (typeof saved.blkAdj === 'number') state.blkAdj = saved.blkAdj; if (saved.roster) state.roster = saved.roster; if (saved.team) $('team').value = saved.team; }
+} catch (e) {}
+const persist = () => { try { localStorage.setItem('mrb-settings', JSON.stringify({xg: state.xg, blkAdj: state.blkAdj, roster: state.roster, team: $('team').value})); } catch (e) {} };
+const saveGames = () => { try { localStorage.setItem('mrb-games', JSON.stringify(state.games.map(({id, file, text, opp, date, us, them}) => ({id, file, text, opp, date, us, them})))); } catch (e) { $('msg').textContent = 'Too many games to remember in this browser; they stay loaded until you close the page.'; } };
+
+/* ---------- parsing ---------- */
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const num = (v) => { if (v === undefined || v === null || v === '') return null; const n = parseFloat(String(v).replace(',', '.')); return Number.isFinite(n) ? n : null; };
+function parseCSV(text) {
+  text = text.replace(/^﻿/, '');
+  const lines = text.split(/\r?\n/).filter((l) => l.trim());
+  if (!lines.length) return [];
+  const delim = lines[0].split(';').length >= lines[0].split(',').length ? ';' : ',';
+  const split = (l) => { const out = []; let cur = '', q = false; for (const ch of l) { if (ch === '"') { q = !q; continue; } if (ch === delim && !q) { out.push(cur); cur = ''; continue; } cur += ch; } out.push(cur); return out; };
+  const head = split(lines[0]).map((h) => h.trim());
+  return lines.slice(1).map((l, i) => { const c = split(l); const o = {_i: i}; head.forEach((h, j) => { o[h] = (c[j] ?? '').trim(); }); return o; });
+}
+function rosterMap() { const m = {}; state.roster.split(/\r?\n/).forEach((l) => { const [n, ...rest] = l.split(/[;,\t]/); const k = parseInt(n, 10); if (Number.isFinite(k) && rest.join(' ').trim()) m[k] = rest.join(' ').trim(); }); return m; }
+const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const fmtDate = (iso, short) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || ''); if (!m) return iso || '—'; return short ? `${+m[3]} ${MON[+m[2] - 1]}` : `${+m[3]} ${MON[+m[2] - 1]} ${m[1]}`; };
+const pct = (a, b) => (b ? Math.round(100 * a / b) : 0);
+const sgn = (v) => (v > 0.05 ? '+' : v < -0.05 ? '−' : '') + Math.abs(v).toFixed(1);
+const f1 = (v) => (Math.round(v * 10) / 10).toFixed(1);
+const sum = (a, f) => a.reduce((s, x) => s + f(x), 0);
+
+/* ---------- model ---------- */
+function events(g) {
+  const ign = $('okvir').checked;
+  return g.rows.map((r) => ({
+    game: g.id, half: num(r.Poluvrijeme) || 1, clock: r.Vrijeme || '',
+    min: num(r.Minuta) ?? (num(r.Sekunde) !== null ? Math.floor(num(r.Sekunde) / 60) + 1 : 1),
+    num: num(r.Igrac), ast: num(r.Asistent), out: (r.Ishod || '').toUpperCase(), blk: num(r.Blok) || 0,
+    zone: (r.Zona || '').toLowerCase(), x: num(r.X_m), y: num(r.Y_m), tgt: (r.Gol_pozicija || '').toUpperCase(),
+  })).filter((e) => !(ign && e.out === 'PROTIVNIK_OKVIR')).map((e) => {
+    if (e.out !== 'GOL' && e.out !== 'PROMASAJ') return e;
+    const base = state.xg[e.zone] === undefined ? 0.5 : state.xg[e.zone];
+    return {...e, shot: true, g: e.out === 'GOL' ? 1 : 0, xg: Math.max(0, base - state.blkAdj * e.blk)};
+  });
+}
+function model() {
+  const Rm = rosterMap(); const name = (n) => (n === null ? '' : `#${n}${Rm[n] ? ' ' + Rm[n] : ''}`);
+  const games = [...state.games].sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+  const all = games.flatMap(events);
+  const shots = all.filter((e) => e.shot);
+  // player list
+  const ids = new Set(all.filter((e) => e.num !== null && (e.shot || e.out === 'TEHNICKA' || e.out === 'OBRANA')).map((e) => e.num));
+  shots.filter((s) => s.g && s.ast !== null).forEach((s) => ids.add(s.ast));
+  const list = [...ids].map((n) => ({n, who: name(n), g: shots.filter((s) => s.num === n && s.g).length, sv: all.filter((e) => e.out === 'OBRANA' && e.num === n).length}))
+    .sort((a, b) => b.g - a.g || b.sv - a.sv || a.n - b.n);
+  return {games, all, shots, list, name};
+}
+function playerStats(Mo, n) {
+  const {games, all, shots, name} = Mo;
+  const ps = shots.filter((s) => s.num === n), tos = all.filter((e) => e.out === 'TEHNICKA' && e.num === n), sv = all.filter((e) => e.out === 'OBRANA' && e.num === n);
+  const astG = shots.filter((s) => s.g && s.ast === n), recv = ps.filter((s) => s.g && s.ast !== null);
+  const P = {n, who: name(n), ps, tos, sv, astG, recv, goals: sum(ps, (s) => s.g), sh: ps.length, xg: sum(ps, (s) => s.xg)};
+  P.gx = P.goals - P.xg;
+  P.per = games.map((g) => { const s = ps.filter((x) => x.game === g.id); const us = num(g.us), them = num(g.them);
+    return {g, sh: s.length, goals: sum(s, (x) => x.g), xg: sum(s, (x) => x.xg), ast: astG.filter((x) => x.game === g.id).length, to: tos.filter((x) => x.game === g.id).length, sv: sv.filter((x) => x.game === g.id).length,
+      teamGoals: shots.filter((x) => x.game === g.id && x.g).length, res: us !== null && them !== null ? (us > them ? 'W' : us < them ? 'L' : 'D') : '', us, them}; });
+  P.played = P.per.filter((p) => p.sh || p.ast || p.to || p.sv);
+  P.gp = P.played.length;
+  const zones = [...new Set([...ZONE_ORDER, ...ps.map((s) => s.zone)])].filter((z) => ps.some((s) => s.zone === z));
+  P.zones = zones.map((z) => { const s = ps.filter((x) => x.zone === z), t = shots.filter((x) => x.zone === z); return {z, n: s.length, g: sum(s, (x) => x.g), xg: sum(s, (x) => x.xg), tn: t.length, tg: sum(t, (x) => x.g)}; });
+  const tg = {}; ps.forEach((s) => { const k = s.tgt || '?'; tg[k] = tg[k] || {n: 0, g: 0}; tg[k].n++; tg[k].g += s.g; }); P.targets = tg;
+  const bins = [[0, 7, 'up to 7 m'], [7, 9, '7–9 m'], [9, 10.5, '9–10.5 m'], [10.5, 99, 'over 10.5 m']];
+  P.dist = bins.map(([a, b, l]) => { const s = ps.filter((x) => x.x !== null && x.y !== null && Math.hypot(x.x - 10, x.y) > a && Math.hypot(x.x - 10, x.y) <= b); return {l, n: s.length, g: sum(s, (x) => x.g)}; });
+  P.noLoc = ps.filter((s) => s.x === null || s.y === null).length;
+  const cnt = (arr, key) => { const m = new Map(); arr.forEach((s) => { const k = s[key]; if (k !== null) m.set(k, (m.get(k) || 0) + 1); }); return [...m].map(([k, v]) => ({who: name(k), v})).sort((a, b) => b.v - a.v); };
+  P.from = cnt(recv, 'ast'); P.to = cnt(astG, 'num');
+  P.teamGoals = sum(P.played, (p) => p.teamGoals);
+  P.teamShots = shots.filter((s) => P.played.some((p) => p.g.id === s.game)).length;
+  return P;
+}
+function findings(P) {
+  const F = []; const G = Math.max(1, P.gp);
+  if (P.sh) { const fin = P.gx >= 1 ? 'above' : P.gx <= -1 ? 'below' : 'in line with';
+    F.push(['Scoring', `${P.goals} goal${P.goals === 1 ? '' : 's'} from ${P.sh} shot${P.sh === 1 ? '' : 's'} (${pct(P.goals, P.sh)}%), ${f1(P.goals / G)} per game. Chances worth ${f1(P.xg)} xG: finishing ${fin} chance quality (${sgn(P.gx)}).`]);
+    if (P.teamGoals) F.push(['Share of the team', `${pct(P.goals, P.teamGoals)}% of the team's goals and ${pct(P.sh, P.teamShots)}% of its shots in the games played.`]);
+    const best = P.played.reduce((a, b) => (b.goals > a.goals ? b : a)); F.push(['Best game', `${best.goals}/${best.sh} vs ${best.g.opp || '—'} (${fmtDate(best.g.date, true)}).`]);
+    const zq = P.zones.filter((z) => z.n >= 3).map((z) => ({...z, d: pct(z.g, z.n) - pct(z.tg, z.tn)}));
+    if (zq.length) { const b = zq.reduce((a, c) => (c.d > a.d ? c : a)), w = zq.reduce((a, c) => (c.d < a.d ? c : a));
+      F.push(['Shot zones', `Strongest vs team average: ${ZONE_NAMES[b.z] || b.z} ${b.g}/${b.n} (${pct(b.g, b.n)}% vs team ${pct(b.tg, b.tn)}%)` + (w.z !== b.z ? `. Weakest: ${ZONE_NAMES[w.z] || w.z} ${w.g}/${w.n} (${pct(w.g, w.n)}% vs ${pct(w.tg, w.tn)}%).` : '.')]); }
+    const tq = Object.entries(P.targets).filter(([k]) => /^[TMB][LCR]$/.test(k)).sort((a, b) => b[1].n - a[1].n)[0];
+    if (tq) F.push(['Favourite target', `Most shots aimed ${({T: 'top', M: 'middle', B: 'bottom'})[tq[0][0]]}-${({L: 'left', C: 'centre', R: 'right'})[tq[0][1]]}: ${tq[1].g}/${tq[1].n} scored.`]); }
+  if (P.astG.length || P.recv.length) F.push(['Assists', `${P.astG.length} assists` + (P.to[0] ? `, most to ${P.to[0].who} (${P.to[0].v})` : '') + (P.from[0] ? `. Assisted most often by ${P.from[0].who} (${P.from[0].v}).` : '.')]);
+  F.push(['Turnovers', `${P.tos.length} in ${P.gp} games (${f1(P.tos.length / G)} per game).`]);
+  if (P.sv.length) F.push(['Goalkeeping', `${P.sv.length} saves in ${P.played.filter((p) => p.sv).length} games.`]);
+  return F.slice(0, 8);
+}
+
+/* ---------- svg helpers ---------- */
+const T = (x, y, txt, o = {}) => `<text x="${x}" y="${y}" font-size="${o.fs || 12}" fill="${o.c || C.ink}"${o.a ? ` text-anchor="${o.a}"` : ''}${o.w ? ` font-weight="${o.w}"` : ''}>${esc(txt)}</text>`;
+const R = (x, y, w, h, fill, o = '') => `<rect x="${x}" y="${y}" width="${Math.max(0, w)}" height="${Math.max(0, h)}" fill="${fill}" ${o}/>`;
+const L = (x1, y1, x2, y2, c = C.line, w = 1, o = '') => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${c}" stroke-width="${w}" ${o}/>`;
+function wrap(txt, maxW, fs) { const cw = fs * 0.52; const words = txt.split(' '); const lines = []; let cur = ''; for (const w of words) { if ((cur + ' ' + w).trim().length * cw > maxW && cur) { lines.push(cur); cur = w; } else cur = (cur + ' ' + w).trim(); } if (cur) lines.push(cur); return lines; }
+const svgOpen = () => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" font-family="${FONT}">` + R(0, 0, W, H, '#ffffff');
+function header(P, Mo, title, sub, page) {
+  const team = $('team').value || 'Our team';
+  const dates = Mo.games.map((g) => g.date).filter(Boolean);
+  const span = dates.length ? (dates[0] === dates[dates.length - 1] ? fmtDate(dates[0]) : `${fmtDate(dates[0], true)} – ${fmtDate(dates[dates.length - 1])}`) : '';
+  return R(0, 0, W, 78, C.band) + T(M, 30, `PLAYER REPORT · ${team.toUpperCase()} · ${P.gp} OF ${Mo.games.length} GAMES${span ? ' · ' + span.toUpperCase() : ''}`, {fs: 11, c: '#9fb6cf', w: 'bold'})
+    + T(M, 60, P.who, {fs: 26, c: '#ffffff', w: 'bold'})
+    + T(W - M, 30, title, {fs: 13, c: '#ffffff', w: 'bold', a: 'end'}) + T(W - M, 50, sub, {fs: 11, c: '#9fb6cf', a: 'end'})
+    + T(W - M, H - 16, `${P.who} · player report · page ${page} of ${NPAGES}`, {fs: 9, c: C.mut, a: 'end'});
+}
+function table(x, y, cols, rows, rh = 22, fs = 11.5) {
+  const tw = cols.reduce((a, c) => a + c.w, 0); let s = R(x, y, tw, rh, C.soft); let cx = x;
+  cols.forEach((c) => { s += T(c.al === 'l' ? cx + 6 : cx + c.w - 6, y + rh - 7, c.t, {fs: 10, c: C.mut, w: 'bold', a: c.al === 'l' ? 'start' : 'end'}); cx += c.w; });
+  rows.forEach((r, i) => { const yy = y + rh * (i + 1); cx = x; s += L(x, yy + rh, x + tw, yy + rh);
+    cols.forEach((c, j) => { const v = r[j]; const col = v && typeof v === 'object' ? v.c : C.ink; const txt = v && typeof v === 'object' ? v.t : v; s += T(c.al === 'l' ? cx + 6 : cx + c.w - 6, yy + rh - 7, txt, {fs, c: col, a: c.al === 'l' ? 'start' : 'end', w: c.b ? 'bold' : ''}); cx += c.w; }); });
+  return s;
+}
+function court(shots, x0, y0, wpx) {
+  const s = wpx / 20, depth = 12.5, top = 1; const X = (m) => x0 + m * s, Y = (m) => y0 + (m + top) * s;
+  let o = R(X(0), Y(0), 20 * s, depth * s, '#fbfcfd', `stroke="${C.line}"`) + R(X(8.5), Y(-0.8), 3 * s, 0.8 * s, 'none', `stroke="#555" stroke-width="2.5"`);
+  const arc = (r, dash) => { const ye = Math.sqrt(Math.max(0, r * r - 8.5 * 8.5));
+    const d = r >= 8.5 ? `M${X(0)},${Y(ye)} A${r * s},${r * s} 0 0 0 ${X(8.5)},${Y(r)} L${X(11.5)},${Y(r)} A${r * s},${r * s} 0 0 0 ${X(20)},${Y(ye)}`
+      : `M${X(8.5 - r)},${Y(0)} A${r * s},${r * s} 0 0 0 ${X(8.5)},${Y(r)} L${X(11.5)},${Y(r)} A${r * s},${r * s} 0 0 0 ${X(11.5 + r)},${Y(0)}`;
+    return `<path d="${d}" fill="none" stroke="#a9b1bc" stroke-width="1.5"${dash ? ' stroke-dasharray="6 5"' : ''}/>`; };
+  o += arc(6) + arc(9, true) + L(X(9.5), Y(7), X(10.5), Y(7), '#a9b1bc', 2) + T(X(0.3), Y(6) - 5, '6 m', {fs: 10, c: C.mut}) + T(X(0.3), Y(9) - 5, '9 m', {fs: 10, c: C.mut});
+  const r = Math.max(4.5, s * 0.25);
+  shots.filter((p) => p.x !== null && p.y !== null).forEach((p) => { const cx = X(Math.min(19.7, Math.max(0.3, p.x))), cy = Y(Math.min(depth - 0.3, Math.max(-0.2, p.y)));
+    if (p.blk > 0) o += `<circle cx="${cx}" cy="${cy}" r="${r + 4}" fill="none" stroke="#8a929c" stroke-width="1" stroke-dasharray="2 2"/>`;
+    o += p.g ? `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${C.goal}" stroke="#fff" stroke-width="1"/>` : `<circle cx="${cx}" cy="${cy}" r="${r}" fill="#fff" stroke="${C.miss}" stroke-width="2"/>`; });
+  return o;
+}
+function goalGrid(targets, gx, gy, cw, ch) {
+  let s = ''; const inGoal = Object.entries(targets).filter(([k]) => /^[TMB][LCR]$/.test(k)); const mx = Math.max(1, ...inGoal.map(([, v]) => v.n));
+  ['T', 'M', 'B'].forEach((r, i) => ['L', 'C', 'R'].forEach((c, j) => { const v = targets[r + c]; const x = gx + 8 + j * cw, y = gy + 8 + i * ch;
+    s += R(x + 2, y + 2, cw - 4, ch - 4, v ? C.goal : '#f4f6f9', `rx="4" fill-opacity="${v ? (0.12 + 0.55 * v.n / mx).toFixed(2) : 1}"`);
+    s += T(x + cw / 2, y + ch / 2 + 2, v ? pct(v.g, v.n) + '%' : '—', {fs: 19, a: 'middle', w: 'bold'}) + T(x + cw / 2, y + ch / 2 + 20, v ? `${v.g}/${v.n} scored` : 'no shots', {fs: 10.5, a: 'middle', c: C.mut}); }));
+  s += `<path d="M${gx},${gy + 8 + 3 * ch} V${gy} H${gx + 16 + 3 * cw} V${gy + 8 + 3 * ch}" fill="none" stroke="#555" stroke-width="6"/>`;
+  const out = targets.OUT; s += T(gx + 8 + 1.5 * cw, gy + 3 * ch + 30, `Off target: ${out ? out.n : 0} shots`, {fs: 11.5, a: 'middle', c: C.mut});
+  return s;
+}
+
+/* ---------- pages ---------- */
+function page1(P, Mo) {
+  let s = svgOpen() + header(P, Mo, 'Summary', 'Key numbers, games and findings', 1); const G = Math.max(1, P.gp);
+  const tiles = [['Games', P.gp, `of ${Mo.games.length} loaded`], ['Goals', P.goals, `${f1(P.goals / G)} per game`], ['Shots', P.sh, `${f1(P.sh / G)} per game`], ['Conversion', P.sh ? pct(P.goals, P.sh) + '%' : '—', 'goals ÷ shots'],
+    ['xG', f1(P.xg), 'value of chances'], ['Goals − xG', P.sh ? sgn(P.gx) : '—', P.sh ? (P.gx >= 0 ? 'above chances' : 'below chances') : ''], ['Assists', P.astG.length, `${f1(P.astG.length / G)} per game`],
+    P.sv.length ? ['GK saves', P.sv.length, `${f1(P.sv.length / G)} per game`] : ['Turnovers', P.tos.length, `${f1(P.tos.length / G)} per game`]];
+  const tw = (W - 2 * M - 7 * 10) / 8;
+  tiles.forEach(([k, v, d], i) => { const x = M + i * (tw + 10), y = 98; s += R(x, y, tw, 86, C.soft, 'rx="6"') + T(x + 10, y + 20, k, {fs: 10.5, c: C.mut}) + T(x + 10, y + 54, v, {fs: 27, w: 'bold', c: k === 'Goals − xG' && P.sh ? (P.gx >= 0 ? C.ok : C.miss) : C.ink}) + T(x + 10, y + 74, d, {fs: 9.5, c: C.mut}); });
+  s += T(M, 214, 'Game by game', {fs: 15, w: 'bold'});
+  const rows = Mo.games.length; const rh = Math.max(15, Math.min(21, Math.floor(250 / (rows + 1))));
+  const cols = [{t: 'Date', w: 84, al: 'l'}, {t: 'Opponent', w: 160, al: 'l'}, {t: 'Score', w: 70}, {t: 'Shots', w: 62}, {t: 'Goals', w: 62, b: true}, {t: 'Conv.', w: 64}, {t: 'xG', w: 60}, {t: 'Goals − xG', w: 90}, {t: 'Assists', w: 70}, {t: 'Turnovers', w: 84}, {t: P.sv.length ? 'Saves' : 'Team goals', w: 90}];
+  s += table(M, 222, cols, P.per.map((p) => { const d = p.goals - p.xg; const out = !(p.sh || p.ast || p.to || p.sv);
+    return [fmtDate(p.g.date, true), p.g.opp || '—', p.us !== null && p.them !== null ? `${p.us}:${p.them}` : '—', out ? {t: 'no events', c: C.mut} : p.sh, out ? '' : p.goals, p.sh ? pct(p.goals, p.sh) + '%' : '—', p.sh ? f1(p.xg) : '—',
+      p.sh ? {t: sgn(d), c: d >= 1 ? C.ok : d <= -1.5 ? C.miss : C.ink} : '—', out ? '' : p.ast, out ? '' : p.to, P.sv.length ? p.sv : p.teamGoals]; }), rh, rh < 19 ? 10.5 : 11.5);
+  let y = 222 + rh * (rows + 1) + 34; s += T(M, y, 'What stands out', {fs: 15, w: 'bold'}); y += 24;
+  const F = findings(P); const colW = (W - 2 * M - 30) / 2; const half = Math.ceil(F.length / 2); const yy = [y, y];
+  F.forEach(([b, t], i) => { const c = i < half ? 0 : 1; const x = M + c * (colW + 30); let cy = yy[c];
+    s += `<circle cx="${x + 4}" cy="${cy - 4}" r="3" fill="${C.goal}"/>` + T(x + 14, cy, b, {fs: 12, w: 'bold'}); cy += 16;
+    wrap(t, colW - 20, 11.5).forEach((ln) => { s += T(x + 14, cy, ln, {fs: 11.5, c: '#333c48'}); cy += 15; }); yy[c] = cy + 8; });
+  return s + '</svg>';
+}
+function page2(P, Mo) {
+  let s = svgOpen() + header(P, Mo, 'Shots', 'Where they were taken and where they went', 2);
+  s += T(M, 112, `Shot map · ${P.goals}/${P.sh} scored` + (P.noLoc ? ` · ${P.noLoc} without location` : ''), {fs: 14, w: 'bold'});
+  s += court(P.ps, M, 122, 560);
+  const ly = 122 + 14.5 * 28;
+  s += `<circle cx="${M + 6}" cy="${ly + 16}" r="6" fill="${C.goal}"/>` + T(M + 18, ly + 20, 'Goal', {fs: 11, c: C.mut}) + `<circle cx="${M + 76}" cy="${ly + 16}" r="6" fill="#fff" stroke="${C.miss}" stroke-width="2"/>` + T(M + 88, ly + 20, 'Miss / saved', {fs: 11, c: C.mut})
+    + `<circle cx="${M + 186}" cy="${ly + 16}" r="9" fill="none" stroke="#8a929c" stroke-dasharray="2 2"/>` + T(M + 200, ly + 20, 'Over a block', {fs: 11, c: C.mut});
+  const gx = 650; s += T(gx, 112, 'Where shots went in the goal (seen from the shooter)', {fs: 14, w: 'bold'});
+  s += goalGrid(P.targets, gx, 126, 140, 70);
+  const zy = 410; s += T(gx, zy, 'Conversion by zone vs team', {fs: 14, w: 'bold'}) + T(gx + 210, zy, 'bar = player, grey tick = team', {fs: 10, c: C.mut});
+  const zx = gx + 150, zw = 170;
+  P.zones.forEach((z, i) => { const y = zy + 14 + i * 28; s += T(gx, y + 15, `${z.z} · ${ZONE_NAMES[z.z] || z.z}`, {fs: 11}) + R(zx, y + 3, zw, 16, '#eef1f5', 'rx="3"') + R(zx, y + 3, zw * z.g / z.n, 16, C.goal, 'rx="3"')
+    + (z.tn ? L(zx + zw * z.tg / z.tn, y, zx + zw * z.tg / z.tn, y + 22, '#555', 3) : '') + T(zx + zw + 8, y + 15, `${z.g}/${z.n} · ${pct(z.g, z.n)}% (team ${pct(z.tg, z.tn)}%)`, {fs: 10.5, c: C.mut}); });
+  const dy = Math.max(zy + 30 + P.zones.length * 28, 640); s += T(gx, dy, 'By distance from goal', {fs: 14, w: 'bold'});
+  P.dist.forEach((d, i) => { const y = dy + 10 + i * 24; s += T(gx, y + 13, d.l, {fs: 11}) + R(zx, y + 2, zw, 14, '#eef1f5', 'rx="3"') + R(zx, y + 2, d.n ? zw * d.g / d.n : 0, 14, C.goal, 'rx="3"') + T(zx + zw + 8, y + 13, d.n ? `${pct(d.g, d.n)}% · ${d.g}/${d.n}` : 'no shots', {fs: 10.5, c: C.mut}); });
+  return s + '</svg>';
+}
+function page3(P, Mo) {
+  let s = svgOpen() + header(P, Mo, 'Trend and connections', 'Game by game, assists and turnovers', 3);
+  const per = P.per; const G = per.length; const gx0 = M + 30, gw = W - 2 * M - 40, gh = 220, gy = 132;
+  s += T(M, 112, 'Shots (light), goals (dark) and xG (line) per game', {fs: 14, w: 'bold'});
+  const mx = Math.max(4, ...per.map((p) => Math.max(p.sh, p.xg))) * 1.15; const Yg = (v) => gy + gh - gh * v / mx; const bw = gw / Math.max(1, G);
+  const step = mx > 20 ? 5 : mx > 8 ? 2 : 1;
+  for (let t = 0; t <= mx; t += step) s += L(gx0, Yg(t), gx0 + gw, Yg(t), '#eceff3') + T(gx0 - 6, Yg(t) + 4, t, {fs: 10, c: C.mut, a: 'end'});
+  per.forEach((p, i) => { const cx = gx0 + i * bw + bw / 2, w = Math.min(44, bw * 0.55);
+    s += R(cx - w / 2, Yg(p.sh), w, gy + gh - Yg(p.sh), '#c9d8f5', 'rx="2"') + R(cx - w / 2, Yg(p.goals), w, gy + gh - Yg(p.goals), C.goal, 'rx="2"');
+    if (p.sh) s += T(cx, Yg(p.sh) - 5, `${p.goals}/${p.sh}`, {fs: 10.5, a: 'middle', w: 'bold'});
+    s += T(cx, gy + gh + 15, G > 10 ? fmtDate(p.g.date, true) : (p.g.opp || '—'), {fs: G > 10 ? 9 : 10.5, a: 'middle'}) + T(cx, gy + gh + 28, G > 10 ? '' : fmtDate(p.g.date, true), {fs: 9.5, a: 'middle', c: C.mut}); });
+  const pts = per.map((p, i) => `${gx0 + i * bw + bw / 2},${Yg(p.xg)}`).join(' ');
+  s += `<polyline points="${pts}" fill="none" stroke="${C.xg}" stroke-width="2.5"/>` + per.map((p, i) => `<circle cx="${gx0 + i * bw + bw / 2}" cy="${Yg(p.xg)}" r="3.5" fill="${C.xg}"/>`).join('');
+  const by = 430, bw2 = 240, cx1 = M, cx2 = M + 360, cx3 = M + 720;
+  const list = (x, title, items, col) => { let o = T(x, by, title, {fs: 14, w: 'bold'}); if (!items.length) return o + T(x, by + 26, 'None logged', {fs: 11.5, c: C.mut});
+    const mv = Math.max(...items.map((i) => i.v)); items.slice(0, 8).forEach((it, i) => { const y = by + 14 + i * 26; o += T(x, y + 14, it.who, {fs: 11.5}) + R(x + 130, y + 3, (bw2 - 30) * it.v / mv, 15, col, 'rx="2"') + T(x + 136 + (bw2 - 30) * it.v / mv, y + 15, it.v, {fs: 11, c: C.mut}); }); return o; };
+  s += list(cx1, `Assisted by (${P.recv.length} of ${P.goals} goals)`, P.from, '#7fa5ea');
+  s += list(cx2, `Assists given (${P.astG.length})`, P.to, C.goal);
+  s += T(cx3, by, `Turnovers per game (${P.tos.length})`, {fs: 14, w: 'bold'});
+  const mt = Math.max(1, ...per.map((p) => p.to)); const tb = (W - M - cx3) / Math.max(1, G);
+  per.forEach((p, i) => { const x = cx3 + i * tb, h = 140 * p.to / mt; s += R(x + tb * 0.2, by + 170 - h, tb * 0.6, h, C.miss, 'rx="2"') + T(x + tb / 2, by + 165 - h, p.to, {fs: 10.5, a: 'middle', c: C.miss})
+    + T(x + tb / 2, by + 186, G > 6 ? fmtDate(p.g.date, true).split(' ')[0] : (p.g.opp || '—').slice(0, 9), {fs: 9.5, a: 'middle', c: C.mut}); });
+  s += L(cx3, by + 170, W - M, by + 170, '#9aa3ad');
+  const xs = Object.entries(state.xg).map(([k, v]) => `${k} ${v}`).join(' · ');
+  s += T(M, H - 16, `xG per zone: ${xs}, minus ${state.blkAdj} per blocker.${$('okvir').checked ? ' PROTIVNIK_OKVIR events ignored.' : ''}`, {fs: 9, c: C.mut});
+  return s + '</svg>';
+}
+
+/* ---------- UI ---------- */
+let pages = [];
+function render() {
+  const has = state.games.length > 0;
+  $('games').hidden = !has; renderGames();
+  const Mo = model();
+  const sel = $('player'); const prev = state.player;
+  sel.replaceChildren(...Mo.list.map((p) => { const o = new Option(`${p.who}${p.g ? ` · ${p.g} goals` : p.sv ? ` · ${p.sv} saves` : ''}`, String(p.n)); return o; }));
+  if (!Mo.list.some((p) => p.n === prev)) state.player = Mo.list[0] ? Mo.list[0].n : null;
+  if (state.player !== null) sel.value = String(state.player);
+  sel.disabled = !Mo.list.length;
+  $('empty').hidden = has && state.player !== null;
+  if (!has || state.player === null) { $('sheets').replaceChildren(); $('pdf').disabled = true; return; }
+  const P = playerStats(Mo, state.player);
+  pages = [page1(P, Mo), page2(P, Mo), page3(P, Mo)];
+  $('sheets').innerHTML = pages.map((p, i) => `<div class="sheet" aria-label="Player report page ${i + 1}">${p}</div>`).join('');
+  $('pdf').disabled = !window.jspdf;
+}
+let gamesSig = '';
+function renderGames() {
+  $('gsum').textContent = `Games (${state.games.length} loaded)`;
+  const sig = state.games.map((g) => g.id).join('|'); if (sig === gamesSig) return; gamesSig = sig;
+  $('gbody').replaceChildren(...[...state.games].sort((a, b) => (a.date || '').localeCompare(b.date || '')).map((g) => {
+    const tr = document.createElement('tr');
+    const td = (el, cls) => { const c = document.createElement('td'); if (cls) c.className = cls; if (el) c.append(...[].concat(el)); return c; };
+    const inp = (key, type, label) => { const i = document.createElement('input'); i.type = type || 'text'; i.value = g[key] || ''; i.setAttribute('aria-label', label); i.addEventListener('input', () => { g[key] = i.value; saveGames(); render(); }); return i; };
+    const rm = document.createElement('button'); rm.className = 'ghost'; rm.textContent = 'Remove'; rm.addEventListener('click', () => { state.games = state.games.filter((x) => x !== g); saveGames(); render(); });
+    tr.append(td(document.createTextNode(g.file), 'f'), td(inp('opp', 'text', 'Opponent')), td(inp('date', 'date', 'Date')), td([inp('us', 'text', 'Our goals'), document.createTextNode(' : '), inp('them', 'text', 'Their goals')], 'sc'), td(rm));
+    return tr; }));
+}
+let seq = 0;
+function addGame(file, text, extra = {}) {
+  const rows = parseCSV(text); if (!rows.length || !('Ishod' in rows[0])) return false;
+  const opp = rows[0].Utakmica || ''; const dm = /(\d{4}-\d{2}-\d{2})/.exec(file);
+  state.games.push({id: extra.id || 'g' + Date.now().toString(36) + (++seq), file, text, rows, opp: extra.opp ?? (opp ? opp.charAt(0).toUpperCase() + opp.slice(1) : ''), date: extra.date ?? (dm ? dm[1] : ''), us: extra.us || '', them: extra.them || ''});
+  return true;
+}
+function addFiles(files) {
+  const list = [...files].filter((f) => /\.csv$/i.test(f.name) || f.type.includes('csv'));
+  Promise.all(list.map((f) => f.text().then((t) => ({f, t})))).then((arr) => {
+    const bad = arr.filter(({f, t}) => !addGame(f.name, t)).map(({f}) => f.name);
+    $('fname').textContent = bad.length ? `Skipped (no Ishod column): ${bad.join(', ')}` : `${state.games.length} game${state.games.length === 1 ? '' : 's'} loaded. Drop more to add them.`;
+    saveGames(); render();
+  });
+}
+try { (JSON.parse(localStorage.getItem('mrb-games') || '[]') || []).forEach((g) => addGame(g.file, g.text, g)); } catch (e) {}
+if (state.games.length) $('fname').textContent = `${state.games.length} game${state.games.length === 1 ? '' : 's'} loaded. Drop more to add them.`;
+function buildSettings() {
+  const box = $('xgBox'); box.replaceChildren();
+  Object.keys({...DEFAULT_XG, ...state.xg}).forEach((z) => { const l = document.createElement('label'); l.textContent = `${z} · ${ZONE_NAMES[z] || ''}`; const i = document.createElement('input'); i.type = 'number'; i.step = '0.05'; i.min = '0'; i.max = '1'; i.value = state.xg[z];
+    i.addEventListener('input', () => { const v = parseFloat(i.value); if (Number.isFinite(v)) { state.xg[z] = v; persist(); render(); } }); l.append(i); box.append(l); });
+  const l = document.createElement('label'); l.textContent = 'Minus per blocker'; const i = document.createElement('input'); i.type = 'number'; i.step = '0.01'; i.min = '0'; i.value = state.blkAdj;
+  i.addEventListener('input', () => { const v = parseFloat(i.value); if (Number.isFinite(v)) { state.blkAdj = v; persist(); render(); } }); l.append(i); box.append(l);
+  $('roster').value = state.roster;
+}
+$('player').addEventListener('change', () => { state.player = parseInt($('player').value, 10); render(); });
+$('roster').addEventListener('input', () => { state.roster = $('roster').value; persist(); render(); });
+$('team').addEventListener('input', () => { persist(); render(); });
+$('okvir').addEventListener('change', render);
+$('clear').addEventListener('click', () => { state.games = []; saveGames(); $('fname').textContent = 'or click to choose files (several at once)'; render(); });
+const drop = $('drop'), file = $('file');
+drop.addEventListener('click', () => file.click());
+drop.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); file.click(); } });
+drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
+drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('over'); addFiles(e.dataTransfer.files); });
+file.addEventListener('change', () => { addFiles(file.files); file.value = ''; });
+
+/* ---------- export ---------- */
+let downloads = null;
+function svgToPng(svg, scale) {
+  return new Promise((res, rej) => { const url = URL.createObjectURL(new Blob([svg], {type: 'image/svg+xml'})); const img = new Image();
+    img.onload = () => { const c = document.createElement('canvas'); c.width = Math.round(W * scale); c.height = Math.round(H * scale); const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url); res(c.toDataURL('image/png')); };
+    img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('render')); }; img.src = url; });
+}
+$('pdf').addEventListener('click', async () => {
+  const btn = $('pdf'), msg = $('msg'); btn.disabled = true; msg.textContent = 'Building PDF…';
+  try {
+    const pdf = new window.jspdf.jsPDF({orientation: 'landscape', unit: 'mm', format: 'a4', compress: true});
+    for (let i = 0; i < pages.length; i++) { const png = await svgToPng(pages[i], 2.5); if (i) pdf.addPage(); pdf.addImage(png, 'PNG', 0, 0, 297, 210, undefined, 'FAST'); }
+    const safe = (v) => (v || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9-]+/g, '_').replace(/^_|_$/g, '');
+    const who = $('player').selectedOptions[0] ? $('player').selectedOptions[0].textContent.split(' · ')[0] : 'player';
+    const name = `${safe($('team').value) || 'Team'}_player_${safe(who)}.pdf`;
+    if (downloads) await downloads.save({filename: name, data: pdf.output('blob')}); else pdf.save(name);
+    msg.textContent = 'PDF saved.';
+  } catch (e) {
+    msg.textContent = e && e.code === 'declined' ? 'Save cancelled.' : e && e.code === 'rate_limited' ? 'A save is already open. Try again in a moment.' : 'Could not save the PDF here. Try again.';
+  }
+  btn.disabled = false;
+});
+$('msg').textContent = window.jspdf ? '' : 'PDF library did not load (needs internet). Reload the page.';
+if (window.claude && window.claude.use) window.claude.use('downloads').then((d) => { downloads = d; }).catch(() => {});
+
+buildSettings();
+render();
+}
+</script>
+</body>
+</html>

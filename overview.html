@@ -59,7 +59,7 @@ textarea{min-height:150px;font-size:14px;font-family:Arial,Helvetica,sans-serif}
 </head>
 <body>
 <div class="wrap">
-  <nav class="nav" aria-label="Pages"><a href="index.html">Single game</a><span aria-current="page">Overview of several games</span></nav>
+  <nav class="nav" aria-label="Pages"><a href="index.html">Single game</a><span aria-current="page">Overview of several games</span><a href="player.html">Player</a></nav>
   <h1>Games overview</h1>
   <p class="sub">Drop the CSV files of several games, add each final score and export a four-page overview PDF. Settings are shared with the single-game page.</p>
 
@@ -86,7 +86,7 @@ textarea{min-height:150px;font-size:14px;font-family:Arial,Helvetica,sans-serif}
       <thead><tr><th>File</th><th>Opponent</th><th>Date</th><th>Score (us : them)</th><th></th></tr></thead>
       <tbody id="gbody"></tbody>
     </table></div>
-    <p class="hint">Scores give the win/loss record and the save rate. Games without a score still count for shots and players.</p>
+    <p class="hint">Scores give the win/loss record and the save rate. Games without a score still count for shots and players. Games are remembered in this browser and shared with the Player page. <button class="ghost" id="clear">Remove all games</button></p>
   </div>
 
   <details>
@@ -118,6 +118,7 @@ try {
   const saved = JSON.parse(localStorage.getItem('mrb-settings') || 'null');
   if (saved) { Object.assign(state.xg, saved.xg || {}); if (typeof saved.blkAdj === 'number') state.blkAdj = saved.blkAdj; if (saved.roster) state.roster = saved.roster; if (saved.team) $('team').value = saved.team; }
 } catch (e) {}
+const saveGames = () => { try { localStorage.setItem('mrb-games', JSON.stringify(state.games.map(({id, file, text, opp, date, us, them}) => ({id, file, text, opp, date, us, them})))); } catch (e) { $('msg').textContent = 'Too many games to remember in this browser; they stay loaded until you close the page.'; } };
 const persist = () => { try { localStorage.setItem('mrb-settings', JSON.stringify({xg: state.xg, blkAdj: state.blkAdj, roster: state.roster, team: $('team').value})); } catch (e) {} };
 
 /* ---------- parsing ---------- */
@@ -359,24 +360,29 @@ function renderGames() {
   body.replaceChildren(...[...state.games].sort((a, b) => (a.date || '').localeCompare(b.date || '')).map((g) => {
     const tr = document.createElement('tr');
     const td = (el, cls) => { const c = document.createElement('td'); if (cls) c.className = cls; if (el) c.append(...[].concat(el)); return c; };
-    const inp = (val, key, type, label) => { const i = document.createElement('input'); i.type = type || 'text'; i.value = val || ''; i.setAttribute('aria-label', label); i.addEventListener('input', () => { g[key] = i.value; render(); }); return i; };
-    const rm = document.createElement('button'); rm.className = 'ghost'; rm.textContent = 'Remove'; rm.addEventListener('click', () => { state.games = state.games.filter((x) => x !== g); render(); });
+    const inp = (val, key, type, label) => { const i = document.createElement('input'); i.type = type || 'text'; i.value = val || ''; i.setAttribute('aria-label', label); i.addEventListener('input', () => { g[key] = i.value; saveGames(); render(); }); return i; };
+    const rm = document.createElement('button'); rm.className = 'ghost'; rm.textContent = 'Remove'; rm.addEventListener('click', () => { state.games = state.games.filter((x) => x !== g); saveGames(); render(); });
     tr.append(td(document.createTextNode(g.file), 'f'), td(inp(g.opp, 'opp', 'text', 'Opponent')), td(inp(g.date, 'date', 'date', 'Date')),
       td([inp(g.us, 'us', 'text', 'Our goals'), document.createTextNode(' : '), inp(g.them, 'them', 'text', 'Their goals')], 'sc'), td(rm));
     return tr; }));
 }
 let seq = 0;
+function addGame(file, text, extra = {}) {
+  const rows = parseCSV(text); if (!rows.length || !('Ishod' in rows[0])) return false;
+  const opp = rows[0].Utakmica || ''; const dm = /(\d{4}-\d{2}-\d{2})/.exec(file);
+  state.games.push({id: extra.id || 'g' + Date.now().toString(36) + (++seq), file, text, rows, opp: extra.opp ?? (opp ? opp.charAt(0).toUpperCase() + opp.slice(1) : ''), date: extra.date ?? (dm ? dm[1] : ''), us: extra.us || '', them: extra.them || ''});
+  return true;
+}
 function addFiles(files) {
   const list = [...files].filter((f) => /\.csv$/i.test(f.name) || f.type.includes('csv'));
   Promise.all(list.map((f) => f.text().then((t) => ({f, t})))).then((arr) => {
-    const bad = [];
-    arr.forEach(({f, t}) => { const rows = parseCSV(t); if (!rows.length || !('Ishod' in rows[0])) { bad.push(f.name); return; }
-      const opp = rows[0].Utakmica || ''; const dm = /(\d{4}-\d{2}-\d{2})/.exec(f.name);
-      state.games.push({id: 'g' + (++seq), file: f.name, rows, opp: opp ? opp.charAt(0).toUpperCase() + opp.slice(1) : '', date: dm ? dm[1] : '', us: '', them: ''}); });
+    const bad = arr.filter(({f, t}) => !addGame(f.name, t)).map(({f}) => f.name);
     $('fname').textContent = bad.length ? `Skipped (no Ishod column): ${bad.join(', ')}` : `${state.games.length} game${state.games.length === 1 ? '' : 's'} loaded. Drop more to add them.`;
-    render();
+    saveGames(); render();
   });
 }
+try { (JSON.parse(localStorage.getItem('mrb-games') || '[]') || []).forEach((g) => addGame(g.file, g.text, g)); } catch (e) {}
+if (state.games.length) $('fname').textContent = `${state.games.length} game${state.games.length === 1 ? '' : 's'} loaded. Drop more to add them.`;
 function buildSettings() {
   const box = $('xgBox'); box.replaceChildren();
   Object.keys({...DEFAULT_XG, ...state.xg}).forEach((z) => { const l = document.createElement('label'); l.textContent = `${z} · ${ZONE_NAMES[z] || ''}`; const i = document.createElement('input'); i.type = 'number'; i.step = '0.05'; i.min = '0'; i.max = '1'; i.value = state.xg[z];
@@ -388,6 +394,7 @@ function buildSettings() {
 $('roster').addEventListener('input', () => { state.roster = $('roster').value; persist(); render(); });
 ['team', 'title'].forEach((id) => $(id).addEventListener('input', () => { if (id === 'team') persist(); render(); }));
 $('okvir').addEventListener('change', render);
+$('clear').addEventListener('click', () => { state.games = []; saveGames(); $('fname').textContent = 'or click to choose files (several at once)'; render(); });
 const drop = $('drop'), file = $('file');
 drop.addEventListener('click', () => file.click());
 drop.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); file.click(); } });
