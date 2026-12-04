@@ -77,6 +77,7 @@ textarea{min-height:150px;font-size:14px;font-family:Arial,Helvetica,sans-serif}
     </div>
     <div class="go">
       <button id="pdf" disabled>Export PDF</button>
+      <button id="pdfAll" class="ghost" disabled>Export all players (ZIP)</button>
       <div class="msg" id="msg"></div>
     </div>
   </div>
@@ -103,6 +104,7 @@ textarea{min-height:150px;font-size:14px;font-family:Arial,Helvetica,sans-serif}
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script>
 {
 const DEFAULT_ROSTER = "1;Krivošija\n2;Rotim\n4;Trošelj\n6;Ćurak\n7;Čulo\n8;Markota\n9;Palković\n10;Krivošija\n11;Barišić\n12;Serdar\n13;Božić\n16;Stošić\n17;Jovicevic\n19;Javorček\n20;Komak\n21;Košturjak\n22;Dozet\n23;Perić\n25;Miletić\n27;Kovač";
@@ -333,6 +335,7 @@ function render() {
   if (state.player !== null) sel.value = String(state.player);
   sel.disabled = !Mo.list.length;
   $('empty').hidden = has && state.player !== null;
+  $('pdfAll').disabled = !(window.jspdf && window.JSZip && Mo.list.length);
   if (!has || state.player === null) { $('sheets').replaceChildren(); $('pdf').disabled = true; return; }
   const P = playerStats(Mo, state.player);
   pages = [page1(P, Mo), page2(P, Mo), page3(P, Mo)];
@@ -396,20 +399,43 @@ function svgToPng(svg, scale) {
     img.onload = () => { const c = document.createElement('canvas'); c.width = Math.round(W * scale); c.height = Math.round(H * scale); const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url); res(c.toDataURL('image/png')); };
     img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('render')); }; img.src = url; });
 }
+const safe = (v) => (v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9-]+/g, '_').replace(/^_|_$/g, '');
+async function buildPdf(pgs, scale) {
+  const pdf = new window.jspdf.jsPDF({orientation: 'landscape', unit: 'mm', format: 'a4', compress: true});
+  for (let i = 0; i < pgs.length; i++) { const png = await svgToPng(pgs[i], scale); if (i) pdf.addPage(); pdf.addImage(png, 'PNG', 0, 0, 297, 210, undefined, 'FAST'); }
+  return pdf;
+}
+const errText = (e) => (e && e.code === 'declined' ? 'Save cancelled.' : e && e.code === 'rate_limited' ? 'A save is already open. Try again in a moment.' : 'Could not save the file here. Try again.');
 $('pdf').addEventListener('click', async () => {
   const btn = $('pdf'), msg = $('msg'); btn.disabled = true; msg.textContent = 'Building PDF…';
   try {
-    const pdf = new window.jspdf.jsPDF({orientation: 'landscape', unit: 'mm', format: 'a4', compress: true});
-    for (let i = 0; i < pages.length; i++) { const png = await svgToPng(pages[i], 2.5); if (i) pdf.addPage(); pdf.addImage(png, 'PNG', 0, 0, 297, 210, undefined, 'FAST'); }
-    const safe = (v) => (v || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9-]+/g, '_').replace(/^_|_$/g, '');
+    const pdf = await buildPdf(pages, 2.5);
     const who = $('player').selectedOptions[0] ? $('player').selectedOptions[0].textContent.split(' · ')[0] : 'player';
     const name = `${safe($('team').value) || 'Team'}_player_${safe(who)}.pdf`;
     if (downloads) await downloads.save({filename: name, data: pdf.output('blob')}); else pdf.save(name);
     msg.textContent = 'PDF saved.';
-  } catch (e) {
-    msg.textContent = e && e.code === 'declined' ? 'Save cancelled.' : e && e.code === 'rate_limited' ? 'A save is already open. Try again in a moment.' : 'Could not save the PDF here. Try again.';
-  }
+  } catch (e) { msg.textContent = errText(e); }
   btn.disabled = false;
+});
+$('pdfAll').addEventListener('click', async () => {
+  const btn = $('pdfAll'), one = $('pdf'), msg = $('msg'); btn.disabled = true; one.disabled = true;
+  try {
+    const Mo = model(); const zip = new window.JSZip(); const team = safe($('team').value) || 'Team';
+    for (let i = 0; i < Mo.list.length; i++) {
+      const p = Mo.list[i]; msg.textContent = `Building ${i + 1} of ${Mo.list.length}: ${p.who}…`;
+      const P = playerStats(Mo, p.n); const pdf = await buildPdf([page1(P, Mo), page2(P, Mo), page3(P, Mo)], 2.2);
+      zip.file(`${team}_player_${String(p.n).padStart(2, '0')}_${safe(p.who.replace(/^#\d+\s*/, '')) || 'player'}.pdf`, pdf.output('arraybuffer'));
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    msg.textContent = 'Packing ZIP…';
+    const blob = await zip.generateAsync({type: 'blob'});
+    const dates = Mo.games.map((g) => g.date).filter(Boolean).sort();
+    const name = `${team}_players_${dates.length ? dates[0] + '_to_' + dates[dates.length - 1] : Mo.games.length + '_games'}.zip`;
+    if (downloads) await downloads.save({filename: name, data: blob});
+    else { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000); }
+    msg.textContent = `ZIP with ${Mo.list.length} player PDFs saved.`;
+  } catch (e) { msg.textContent = errText(e); }
+  btn.disabled = false; one.disabled = !window.jspdf; render();
 });
 $('msg').textContent = window.jspdf ? '' : 'PDF library did not load (needs internet). Reload the page.';
 if (window.claude && window.claude.use) window.claude.use('downloads').then((d) => { downloads = d; }).catch(() => {});
