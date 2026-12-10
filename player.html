@@ -54,6 +54,7 @@ textarea{min-height:150px;font-size:14px;font-family:Arial,Helvetica,sans-serif}
 .sheet{background:#fff;border-radius:4px;box-shadow:0 2px 14px rgba(0,0,0,.18);overflow:hidden}
 .sheet svg{display:block;width:100%;height:auto}
 .hint{font-size:13px;color:var(--mut);margin:0 14px 12px}
+.warn{background:light-dark(#fff3e6,#3a2a14);border:1px solid #e0a050;color:var(--ink);border-radius:8px;padding:10px 12px;margin-top:12px;font-size:14px}
 .empty{margin-top:22px;border:2px dashed var(--line);border-radius:10px;padding:48px 20px;text-align:center;display:flex;flex-direction:column;gap:6px;color:var(--mut)}.empty b{color:var(--ink);font-size:18px}
 @media(max-width:760px){.bar{grid-template-columns:minmax(0,1fr)}}
 </style>
@@ -81,6 +82,7 @@ textarea{min-height:150px;font-size:14px;font-family:Arial,Helvetica,sans-serif}
       <div class="msg" id="msg"></div>
     </div>
   </div>
+  <div class="warn" id="unk" hidden></div>
 
   <details class="games" id="games" hidden>
     <summary><span id="gsum">Games</span></summary>
@@ -95,7 +97,8 @@ textarea{min-height:150px;font-size:14px;font-family:Arial,Helvetica,sans-serif}
     <summary>Settings: xG values and roster (shared with the other pages)</summary>
     <div class="dbody">
       <div class="xg" id="xgBox"></div>
-      <label>Roster, one player per line as <i>number;name</i><textarea id="roster"></textarea></label>
+      <p class="hint" id="rstat" style="margin:0"></p>
+      <label>Roster: <i>player_id;name;team;season;number;from;to</i> (or simply <i>number;name</i>)<textarea id="roster"></textarea></label>
     </div>
   </details>
 
@@ -107,7 +110,7 @@ textarea{min-height:150px;font-size:14px;font-family:Arial,Helvetica,sans-serif}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script>
 {
-const DEFAULT_ROSTER = "1;Krivošija\n2;Rotim\n4;Trošelj\n6;Ćurak\n7;Čulo\n8;Markota\n9;Palković\n10;Krivošija\n11;Barišić\n12;Serdar\n13;Božić\n16;Stošić\n17;Jovicevic\n19;Javorček\n20;Komak\n21;Košturjak\n22;Dozet\n23;Perić\n25;Miletić\n27;Kovač";
+const DEFAULT_ROSTER = "player_id;name;team;season;number;from;to\nP001;Nikola Krivošija;Nexe 2;2026/27;1;;\nP002;Matko Rotim;Nexe 2;2026/27;2;;\nP003;Fran Trošelj;Nexe 2;2026/27;4;;\nP004;Jakov Ćurak;Nexe 2;2026/27;6;;\nP005;Josip Čulo;Nexe 2;2026/27;7;;\nP006;Gabrijel Markota;Nexe 2;2026/27;8;;\nP007;Lukas Palković;Nexe 2;2026/27;9;;\nP008;Ivano Krivošija;Nexe 2;2026/27;10;;\nP009;Petar Barišić;Nexe 2;2026/27;11;;\nP010;Predrag Serdar;Nexe 2;2026/27;12;;\nP011;Roko Božić;Nexe 2;2026/27;13;;\nP012;Vedran Stošić;Nexe 2;2026/27;16;;\nP013;Jovan Jovicevic;Nexe 2;2026/27;17;;\nP014;Stjepan Javorček;Nexe 2;2026/27;19;;\nP015;Nikola Komak;Nexe 2;2026/27;20;;\nP016;Šimun Košturjak;Nexe 2;2026/27;21;;\nP017;Nikša Dozet;Nexe 2;2026/27;22;;\nP018;Karlo Perić;Nexe 2;2026/27;23;;\nP019;Ivan Miletić;Nexe 2;2026/27;25;;\nP020;Niko Kovač;Nexe 2;2026/27;27;;\n";
 const DEFAULT_XG = {'3p':0.7,'3v':0.6,'2k':0.7,'3g':0.85,'1k':0.4,'7p':0.75,'4v':0.45};
 const ZONE_NAMES = {'3p':'Centre, from the line','2k':'Wing, wide angle','3v':'9 m shot','7p':'Penalty (7 m)','1k':'Wing, narrow angle','3g':'Empty net','4v':'9 m shot, wide'};
 const ZONE_ORDER = ['3p','2k','3v','4v','7p','1k','3g'];
@@ -137,7 +140,59 @@ function parseCSV(text) {
   const head = split(lines[0]).map((h) => h.trim());
   return lines.slice(1).map((l, i) => { const c = split(l); const o = {_i: i}; head.forEach((h, j) => { o[h] = (c[j] ?? '').trim(); }); return o; });
 }
-function rosterMap() { const m = {}; state.roster.split(/\r?\n/).forEach((l) => { const [n, ...rest] = l.split(/[;,\t]/); const k = parseInt(n, 10); if (Number.isFinite(k) && rest.join(' ').trim()) m[k] = rest.join(' ').trim(); }); return m; }
+/* ---------- roster: number + team + date -> player ---------- */
+const ROSTER = { rows: [], fileRows: null, unknown: new Map() };
+const REG = new Map();
+function parseDate(v) { v = String(v || '').trim(); let m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(v); if (m) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`; m = /^(\d{1,2})\.\s*(\d{1,2})\.\s*(\d{4})/.exec(v); if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`; return ''; }
+function seasonRange(s) { const m = /(\d{4})\s*[\/-]\s*\d{2,4}/.exec(s || ''); if (!m) return null; const y = +m[1]; return [`${y}-07-01`, `${y + 1}-06-30`]; }
+function parseRoster(text) {
+  const lines = String(text || '').replace(/^﻿/, '').split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('//'));
+  if (!lines.length) return [];
+  const delim = lines[0].includes(';') ? ';' : lines[0].includes('\t') ? '\t' : ',';
+  const head = lines[0].split(delim).map((s) => s.trim().toLowerCase());
+  if (head.some((h) => ['number', 'broj', 'no'].includes(h))) {
+    const at = (names) => head.findIndex((h) => names.includes(h));
+    const I = {id: at(['player_id', 'id', 'licence', 'licenca']), name: at(['name', 'ime', 'player', 'igrac']), team: at(['team', 'tim', 'ekipa']), season: at(['season', 'sezona']), num: at(['number', 'broj', 'no']), from: at(['from', 'od']), to: at(['to', 'do'])};
+    return lines.slice(1).map((l) => { const c = l.split(delim).map((s) => s.trim()); const g = (k) => (I[k] >= 0 ? c[I[k]] || '' : ''); const n = parseInt(g('num'), 10); if (!Number.isFinite(n)) return null;
+      const nm = g('name'); return {id: g('id') || (nm ? 'name:' + nm.toLowerCase() : 'num:' + n), name: nm, team: g('team'), season: g('season'), num: n, from: parseDate(g('from')), to: parseDate(g('to'))}; }).filter(Boolean);
+  }
+  return lines.map((l) => { const [n, ...rest] = l.split(/[;,\t]/); const k = parseInt(n, 10); const nm = rest.join(' ').trim(); return Number.isFinite(k) && nm ? {id: 'num:' + k, name: nm, team: '', season: '', num: k, from: '', to: ''} : null; }).filter(Boolean);
+}
+function applyRoster() { ROSTER.rows = ROSTER.fileRows || parseRoster(state.roster); }
+function resolveP(team, date, n) {
+  const t = String(team || '').trim().toLowerCase();
+  const c = ROSTER.rows.filter((r) => r.num === n && (!r.team || !t || r.team.toLowerCase() === t)
+    && (!date || ((!r.from || r.from <= date) && (!r.to || r.to >= date) && (() => { const s = seasonRange(r.season); return !s || (s[0] <= date && date <= s[1]); })())));
+  const spec = (r) => (r.team ? 2 : 0) + (r.from || r.to ? 1 : 0);
+  return c.sort((a, b) => spec(b) - spec(a))[0] || null;
+}
+function resetReg() { REG.clear(); ROSTER.unknown.clear(); }
+function playerKey(team, date, n, where) {
+  if (n === null || n === undefined) return null;
+  const r = resolveP(team, date, n); const key = r ? 'p:' + r.id : 'n:' + n;
+  let e = REG.get(key); if (!e) { e = {name: r ? r.name : '', shirts: new Set()}; REG.set(key, e); }
+  e.shirts.add(n);
+  if (!r && ROSTER.rows.length) { const k = `${n}|${where}`; if (!ROSTER.unknown.has(k)) ROSTER.unknown.set(k, {n, where}); }
+  return key;
+}
+function label(key) { if (key === null || key === undefined) return ''; const e = REG.get(key); if (!e) return String(key); const sh = [...e.shirts].sort((a, b) => a - b).map((n) => '#' + n).join('/'); return e.name ? `${sh} ${e.name}` : sh; }
+function shirtOf(key) { const e = REG.get(key); return e && e.shirts.size ? Math.min(...e.shirts) : 999; }
+function colVal(rows, names) { for (const nm of names) { const r = rows.find((x) => x[nm]); if (r) return r[nm]; } return ''; }
+function showUnknown() {
+  const box = document.getElementById('unk'); if (!box) return;
+  const list = [...ROSTER.unknown.values()];
+  box.hidden = !list.length;
+  box.textContent = list.length ? `Not in the roster: ${list.slice(0, 12).map((u) => `#${u.n} (${u.where})`).join(', ')}${list.length > 12 ? ` and ${list.length - 12} more` : ''}. Add them to roster.csv or Settings.` : '';
+}
+function rosterStatus() {
+  const s = document.getElementById('rstat'), ta = document.getElementById('roster'); if (!s) return;
+  if (ROSTER.fileRows) { s.textContent = `Using roster.csv from the website (${ROSTER.fileRows.length} rows). Edit that file in GitHub to change the roster; the box below is ignored.`; ta.disabled = true; }
+  else { s.textContent = 'No roster.csv found next to this page, so the roster below is used (saved in this browser).'; ta.disabled = false; }
+}
+function loadRosterFile(after) {
+  applyRoster(); rosterStatus();
+  try { fetch('roster.csv', {cache: 'no-store'}).then((r) => (r.ok ? r.text() : '')).then((t) => { const rows = parseRoster(t); if (rows.length) { ROSTER.fileRows = rows; $('roster').value = t; applyRoster(); rosterStatus(); after(); } }).catch(() => {}); } catch (e) {}
+}
 const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 const fmtDate = (iso, short) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || ''); if (!m) return iso || '—'; return short ? `${+m[3]} ${MON[+m[2] - 1]}` : `${+m[3]} ${MON[+m[2] - 1]} ${m[1]}`; };
 const pct = (a, b) => (b ? Math.round(100 * a / b) : 0);
@@ -148,10 +203,13 @@ const sum = (a, f) => a.reduce((s, x) => s + f(x), 0);
 /* ---------- model ---------- */
 function events(g) {
   const ign = $('okvir').checked;
+  const gTeam = colVal(g.rows, ['Tim', 'Team', 'Ekipa']) || $('team').value;
+  const gDate = parseDate(colVal(g.rows, ['Datum', 'Date'])) || g.date;
+  const key = (n) => playerKey(gTeam, gDate, n, `${g.opp || '?'} ${fmtDate(gDate, true)}`);
   return g.rows.map((r) => ({
     game: g.id, half: num(r.Poluvrijeme) || 1, clock: r.Vrijeme || '',
     min: num(r.Minuta) ?? (num(r.Sekunde) !== null ? Math.floor(num(r.Sekunde) / 60) + 1 : 1),
-    num: num(r.Igrac), ast: num(r.Asistent), out: (r.Ishod || '').toUpperCase(), blk: num(r.Blok) || 0,
+    num: key(num(r.Igrac)), shirt: num(r.Igrac), ast: key(num(r.Asistent)), out: (r.Ishod || '').toUpperCase(), blk: num(r.Blok) || 0,
     zone: (r.Zona || '').toLowerCase(), x: num(r.X_m), y: num(r.Y_m), tgt: (r.Gol_pozicija || '').toUpperCase(),
   })).filter((e) => !(ign && e.out === 'PROTIVNIK_OKVIR')).map((e) => {
     if (e.out !== 'GOL' && e.out !== 'PROMASAJ') return e;
@@ -160,27 +218,27 @@ function events(g) {
   });
 }
 function model() {
-  const Rm = rosterMap(); const name = (n) => (n === null ? '' : `#${n}${Rm[n] ? ' ' + Rm[n] : ''}`);
+  resetReg(); const name = label;
   const games = [...state.games].sort((a, b) => (a.date || '').localeCompare(b.date || ''));
   const all = games.flatMap(events);
   const shots = all.filter((e) => e.shot);
   // player list
-  const ids = new Set(all.filter((e) => e.num !== null && (e.shot || e.out === 'TEHNICKA' || e.out === 'OBRANA')).map((e) => e.num));
+  const ids = new Set(all.filter((e) => e.num !== null && (e.shot || e.out === 'TEHNICKA' || e.out === 'OBRANA' || e.out === 'OSVOJENA_LOPTA')).map((e) => e.num));
   shots.filter((s) => s.g && s.ast !== null).forEach((s) => ids.add(s.ast));
-  const list = [...ids].map((n) => ({n, who: name(n), g: shots.filter((s) => s.num === n && s.g).length, sv: all.filter((e) => e.out === 'OBRANA' && e.num === n).length}))
-    .sort((a, b) => b.g - a.g || b.sv - a.sv || a.n - b.n);
+  const list = [...ids].map((n) => ({n, who: name(n), g: shots.filter((s) => s.num === n && s.g).length, sv: all.filter((e) => e.out === 'OBRANA' && e.num === n).length, st: all.filter((e) => e.out === 'OSVOJENA_LOPTA' && e.num === n).length}))
+    .sort((a, b) => b.g - a.g || b.sv - a.sv || shirtOf(a.n) - shirtOf(b.n));
   return {games, all, shots, list, name};
 }
 function playerStats(Mo, n) {
   const {games, all, shots, name} = Mo;
-  const ps = shots.filter((s) => s.num === n), tos = all.filter((e) => e.out === 'TEHNICKA' && e.num === n), sv = all.filter((e) => e.out === 'OBRANA' && e.num === n);
+  const ps = shots.filter((s) => s.num === n), tos = all.filter((e) => e.out === 'TEHNICKA' && e.num === n), sv = all.filter((e) => e.out === 'OBRANA' && e.num === n), stl = all.filter((e) => e.out === 'OSVOJENA_LOPTA' && e.num === n);
   const astG = shots.filter((s) => s.g && s.ast === n), recv = ps.filter((s) => s.g && s.ast !== null);
-  const P = {n, who: name(n), ps, tos, sv, astG, recv, goals: sum(ps, (s) => s.g), sh: ps.length, xg: sum(ps, (s) => s.xg)};
+  const P = {n, who: name(n), ps, tos, sv, stl, astG, recv, goals: sum(ps, (s) => s.g), sh: ps.length, xg: sum(ps, (s) => s.xg)};
   P.gx = P.goals - P.xg;
   P.per = games.map((g) => { const s = ps.filter((x) => x.game === g.id); const us = num(g.us), them = num(g.them);
-    return {g, sh: s.length, goals: sum(s, (x) => x.g), xg: sum(s, (x) => x.xg), ast: astG.filter((x) => x.game === g.id).length, to: tos.filter((x) => x.game === g.id).length, sv: sv.filter((x) => x.game === g.id).length,
+    return {g, sh: s.length, goals: sum(s, (x) => x.g), xg: sum(s, (x) => x.xg), ast: astG.filter((x) => x.game === g.id).length, to: tos.filter((x) => x.game === g.id).length, sv: sv.filter((x) => x.game === g.id).length, st: stl.filter((x) => x.game === g.id).length,
       teamGoals: shots.filter((x) => x.game === g.id && x.g).length, res: us !== null && them !== null ? (us > them ? 'W' : us < them ? 'L' : 'D') : '', us, them}; });
-  P.played = P.per.filter((p) => p.sh || p.ast || p.to || p.sv);
+  P.played = P.per.filter((p) => p.sh || p.ast || p.to || p.sv || p.st);
   P.gp = P.played.length;
   const zones = [...new Set([...ZONE_ORDER, ...ps.map((s) => s.zone)])].filter((z) => ps.some((s) => s.zone === z));
   P.zones = zones.map((z) => { const s = ps.filter((x) => x.zone === z), t = shots.filter((x) => x.zone === z); return {z, n: s.length, g: sum(s, (x) => x.g), xg: sum(s, (x) => x.xg), tn: t.length, tg: sum(t, (x) => x.g)}; });
@@ -206,9 +264,10 @@ function findings(P) {
     const tq = Object.entries(P.targets).filter(([k]) => /^[TMB][LCR]$/.test(k)).sort((a, b) => b[1].n - a[1].n)[0];
     if (tq) F.push(['Favourite target', `Most shots aimed ${({T: 'top', M: 'middle', B: 'bottom'})[tq[0][0]]}-${({L: 'left', C: 'centre', R: 'right'})[tq[0][1]]}: ${tq[1].g}/${tq[1].n} scored.`]); }
   if (P.astG.length || P.recv.length) F.push(['Assists', `${P.astG.length} assists` + (P.to[0] ? `, most to ${P.to[0].who} (${P.to[0].v})` : '') + (P.from[0] ? `. Assisted most often by ${P.from[0].who} (${P.from[0].v}).` : '.')]);
+  if (P.stl.length) { const sg = P.played.filter((p) => p.st).length; F.push(['Steals', `${P.stl.length} ball${P.stl.length === 1 ? '' : 's'} won in ${sg} game${sg === 1 ? '' : 's'}.`]); }
   F.push(['Turnovers', `${P.tos.length} in ${P.gp} games (${f1(P.tos.length / G)} per game).`]);
   if (P.sv.length) F.push(['Goalkeeping', `${P.sv.length} saves in ${P.played.filter((p) => p.sv).length} games.`]);
-  return F.slice(0, 8);
+  return F.slice(0, 9);
 }
 
 /* ---------- svg helpers ---------- */
@@ -262,15 +321,15 @@ function page1(P, Mo) {
   let s = svgOpen() + header(P, Mo, 'Summary', 'Key numbers, games and findings', 1); const G = Math.max(1, P.gp);
   const tiles = [['Games', P.gp, `of ${Mo.games.length} loaded`], ['Goals', P.goals, `${f1(P.goals / G)} per game`], ['Shots', P.sh, `${f1(P.sh / G)} per game`], ['Conversion', P.sh ? pct(P.goals, P.sh) + '%' : '—', 'goals ÷ shots'],
     ['xG', f1(P.xg), 'value of chances'], ['Goals − xG', P.sh ? sgn(P.gx) : '—', P.sh ? (P.gx >= 0 ? 'above chances' : 'below chances') : ''], ['Assists', P.astG.length, `${f1(P.astG.length / G)} per game`],
-    P.sv.length ? ['GK saves', P.sv.length, `${f1(P.sv.length / G)} per game`] : ['Turnovers', P.tos.length, `${f1(P.tos.length / G)} per game`]];
-  const tw = (W - 2 * M - 7 * 10) / 8;
+    P.sv.length ? ['GK saves', P.sv.length, `${f1(P.sv.length / G)} per game`] : ['Turnovers', P.tos.length, `${f1(P.tos.length / G)} per game`], ['Steals', P.stl.length, 'balls won']];
+  const tw = (W - 2 * M - (tiles.length - 1) * 10) / tiles.length;
   tiles.forEach(([k, v, d], i) => { const x = M + i * (tw + 10), y = 98; s += R(x, y, tw, 86, C.soft, 'rx="6"') + T(x + 10, y + 20, k, {fs: 10.5, c: C.mut}) + T(x + 10, y + 54, v, {fs: 27, w: 'bold', c: k === 'Goals − xG' && P.sh ? (P.gx >= 0 ? C.ok : C.miss) : C.ink}) + T(x + 10, y + 74, d, {fs: 9.5, c: C.mut}); });
   s += T(M, 214, 'Game by game', {fs: 15, w: 'bold'});
   const rows = Mo.games.length; const rh = Math.max(15, Math.min(21, Math.floor(250 / (rows + 1))));
-  const cols = [{t: 'Date', w: 84, al: 'l'}, {t: 'Opponent', w: 160, al: 'l'}, {t: 'Score', w: 70}, {t: 'Shots', w: 62}, {t: 'Goals', w: 62, b: true}, {t: 'Conv.', w: 64}, {t: 'xG', w: 60}, {t: 'Goals − xG', w: 90}, {t: 'Assists', w: 70}, {t: 'Turnovers', w: 84}, {t: P.sv.length ? 'Saves' : 'Team goals', w: 90}];
-  s += table(M, 222, cols, P.per.map((p) => { const d = p.goals - p.xg; const out = !(p.sh || p.ast || p.to || p.sv);
+  const cols = [{t: 'Date', w: 84, al: 'l'}, {t: 'Opponent', w: 160, al: 'l'}, {t: 'Score', w: 70}, {t: 'Shots', w: 62}, {t: 'Goals', w: 62, b: true}, {t: 'Conv.', w: 64}, {t: 'xG', w: 60}, {t: 'Goals − xG', w: 90}, {t: 'Assists', w: 70}, {t: 'Turnovers', w: 84}, {t: 'Steals', w: 60}, {t: P.sv.length ? 'Saves' : 'Team goals', w: 90}];
+  s += table(M, 222, cols, P.per.map((p) => { const d = p.goals - p.xg; const out = !(p.sh || p.ast || p.to || p.sv || p.st);
     return [fmtDate(p.g.date, true), p.g.opp || '—', p.us !== null && p.them !== null ? `${p.us}:${p.them}` : '—', out ? {t: 'no events', c: C.mut} : p.sh, out ? '' : p.goals, p.sh ? pct(p.goals, p.sh) + '%' : '—', p.sh ? f1(p.xg) : '—',
-      p.sh ? {t: sgn(d), c: d >= 1 ? C.ok : d <= -1.5 ? C.miss : C.ink} : '—', out ? '' : p.ast, out ? '' : p.to, P.sv.length ? p.sv : p.teamGoals]; }), rh, rh < 19 ? 10.5 : 11.5);
+      p.sh ? {t: sgn(d), c: d >= 1 ? C.ok : d <= -1.5 ? C.miss : C.ink} : '—', out ? '' : p.ast, out ? '' : p.to, out ? '' : p.st, P.sv.length ? p.sv : p.teamGoals]; }), rh, rh < 19 ? 10.5 : 11.5);
   let y = 222 + rh * (rows + 1) + 34; s += T(M, y, 'What stands out', {fs: 15, w: 'bold'}); y += 24;
   const F = findings(P); const colW = (W - 2 * M - 30) / 2; const half = Math.ceil(F.length / 2); const yy = [y, y];
   F.forEach(([b, t], i) => { const c = i < half ? 0 : 1; const x = M + c * (colW + 30); let cy = yy[c];
@@ -330,11 +389,11 @@ function render() {
   $('games').hidden = !has; renderGames();
   const Mo = model();
   const sel = $('player'); const prev = state.player;
-  sel.replaceChildren(...Mo.list.map((p) => { const o = new Option(`${p.who}${p.g ? ` · ${p.g} goals` : p.sv ? ` · ${p.sv} saves` : ''}`, String(p.n)); return o; }));
+  sel.replaceChildren(...Mo.list.map((p) => { const o = new Option(`${p.who}${p.g ? ` · ${p.g} goal${p.g === 1 ? '' : 's'}` : p.sv ? ` · ${p.sv} save${p.sv === 1 ? '' : 's'}` : p.st ? ` · ${p.st} steal${p.st === 1 ? '' : 's'}` : ''}`, String(p.n)); return o; }));
   if (!Mo.list.some((p) => p.n === prev)) state.player = Mo.list[0] ? Mo.list[0].n : null;
   if (state.player !== null) sel.value = String(state.player);
   sel.disabled = !Mo.list.length;
-  $('empty').hidden = has && state.player !== null;
+  $('empty').hidden = has && state.player !== null; showUnknown();
   $('pdfAll').disabled = !(window.jspdf && window.JSZip && Mo.list.length);
   if (!has || state.player === null) { $('sheets').replaceChildren(); $('pdf').disabled = true; return; }
   const P = playerStats(Mo, state.player);
@@ -358,7 +417,7 @@ let seq = 0;
 function addGame(file, text, extra = {}) {
   const rows = parseCSV(text); if (!rows.length || !('Ishod' in rows[0])) return false;
   const opp = rows[0].Utakmica || ''; const dm = /(\d{4}-\d{2}-\d{2})/.exec(file);
-  state.games.push({id: extra.id || 'g' + Date.now().toString(36) + (++seq), file, text, rows, opp: extra.opp ?? (opp ? opp.charAt(0).toUpperCase() + opp.slice(1) : ''), date: extra.date ?? (dm ? dm[1] : ''), us: extra.us || '', them: extra.them || ''});
+  state.games.push({id: extra.id || 'g' + Date.now().toString(36) + (++seq), file, text, rows, opp: extra.opp ?? (opp ? opp.charAt(0).toUpperCase() + opp.slice(1) : ''), date: extra.date ?? (parseDate(colVal(rows, ['Datum', 'Date'])) || (dm ? dm[1] : '')), us: extra.us ?? colVal(rows, ['Rezultat_mi']), them: extra.them ?? colVal(rows, ['Rezultat_protivnik'])});
   return true;
 }
 function addFiles(files) {
@@ -379,8 +438,8 @@ function buildSettings() {
   i.addEventListener('input', () => { const v = parseFloat(i.value); if (Number.isFinite(v)) { state.blkAdj = v; persist(); render(); } }); l.append(i); box.append(l);
   $('roster').value = state.roster;
 }
-$('player').addEventListener('change', () => { state.player = parseInt($('player').value, 10); render(); });
-$('roster').addEventListener('input', () => { state.roster = $('roster').value; persist(); render(); });
+$('player').addEventListener('change', () => { state.player = $('player').value; render(); });
+$('roster').addEventListener('input', () => { state.roster = $('roster').value; persist(); applyRoster(); render(); });
 $('team').addEventListener('input', () => { persist(); render(); });
 $('okvir').addEventListener('change', render);
 $('clear').addEventListener('click', () => { state.games = []; saveGames(); $('fname').textContent = 'or click to choose files (several at once)'; render(); });
@@ -424,7 +483,7 @@ $('pdfAll').addEventListener('click', async () => {
     for (let i = 0; i < Mo.list.length; i++) {
       const p = Mo.list[i]; msg.textContent = `Building ${i + 1} of ${Mo.list.length}: ${p.who}…`;
       const P = playerStats(Mo, p.n); const pdf = await buildPdf([page1(P, Mo), page2(P, Mo), page3(P, Mo)], 2.2);
-      zip.file(`${team}_player_${String(p.n).padStart(2, '0')}_${safe(p.who.replace(/^#\d+\s*/, '')) || 'player'}.pdf`, pdf.output('arraybuffer'));
+      zip.file(`${team}_player_${String(shirtOf(p.n)).padStart(2, '0')}_${safe(p.who.replace(/^[#\d/]+\s*/, '')) || 'player'}.pdf`, pdf.output('arraybuffer'));
       await new Promise((r) => setTimeout(r, 0));
     }
     msg.textContent = 'Packing ZIP…';
@@ -441,6 +500,7 @@ $('msg').textContent = window.jspdf ? '' : 'PDF library did not load (needs inte
 if (window.claude && window.claude.use) window.claude.use('downloads').then((d) => { downloads = d; }).catch(() => {});
 
 buildSettings();
+loadRosterFile(() => render());
 render();
 }
 </script>

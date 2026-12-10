@@ -53,6 +53,7 @@ textarea{min-height:150px;font-size:14px;font-family:Arial,Helvetica,sans-serif}
 .sheet{background:#fff;border-radius:4px;box-shadow:0 2px 14px rgba(0,0,0,.18);overflow:hidden}
 .sheet svg{display:block;width:100%;height:auto}
 .hint{font-size:13px;color:var(--mut)}
+.warn{background:light-dark(#fff3e6,#3a2a14);border:1px solid #e0a050;color:var(--ink);border-radius:8px;padding:10px 12px;margin-top:12px;font-size:14px}
 .empty{margin-top:22px;border:2px dashed var(--line);border-radius:10px;padding:48px 20px;text-align:center;display:flex;flex-direction:column;gap:6px;color:var(--mut)}.empty b{color:var(--ink);font-size:18px}
 @media(max-width:760px){.bar{grid-template-columns:minmax(0,1fr)}}
 </style>
@@ -79,6 +80,7 @@ textarea{min-height:150px;font-size:14px;font-family:Arial,Helvetica,sans-serif}
       <div class="msg" id="msg"></div>
     </div>
   </div>
+  <div class="warn" id="unk" hidden></div>
 
   <div class="games" id="games" hidden>
     <h2>Games</h2>
@@ -93,7 +95,8 @@ textarea{min-height:150px;font-size:14px;font-family:Arial,Helvetica,sans-serif}
     <summary>Settings: xG values and roster (shared with the single-game page)</summary>
     <div class="dbody">
       <div class="xg" id="xgBox"></div>
-      <label>Roster, one player per line as <i>number;name</i><textarea id="roster"></textarea></label>
+      <p class="hint" id="rstat" style="margin:0"></p>
+      <label>Roster: <i>player_id;name;team;season;number;from;to</i> (or simply <i>number;name</i>)<textarea id="roster"></textarea></label>
     </div>
   </details>
 
@@ -104,12 +107,12 @@ textarea{min-height:150px;font-size:14px;font-family:Arial,Helvetica,sans-serif}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script>
 {
-const DEFAULT_ROSTER = "1;Krivošija\n2;Rotim\n4;Trošelj\n6;Ćurak\n7;Čulo\n8;Markota\n9;Palković\n10;Krivošija\n11;Barišić\n12;Serdar\n13;Božić\n16;Stošić\n17;Jovicevic\n19;Javorček\n20;Komak\n21;Košturjak\n22;Dozet\n23;Perić\n25;Miletić\n27;Kovač";
+const DEFAULT_ROSTER = "player_id;name;team;season;number;from;to\nP001;Nikola Krivošija;Nexe 2;2026/27;1;;\nP002;Matko Rotim;Nexe 2;2026/27;2;;\nP003;Fran Trošelj;Nexe 2;2026/27;4;;\nP004;Jakov Ćurak;Nexe 2;2026/27;6;;\nP005;Josip Čulo;Nexe 2;2026/27;7;;\nP006;Gabrijel Markota;Nexe 2;2026/27;8;;\nP007;Lukas Palković;Nexe 2;2026/27;9;;\nP008;Ivano Krivošija;Nexe 2;2026/27;10;;\nP009;Petar Barišić;Nexe 2;2026/27;11;;\nP010;Predrag Serdar;Nexe 2;2026/27;12;;\nP011;Roko Božić;Nexe 2;2026/27;13;;\nP012;Vedran Stošić;Nexe 2;2026/27;16;;\nP013;Jovan Jovicevic;Nexe 2;2026/27;17;;\nP014;Stjepan Javorček;Nexe 2;2026/27;19;;\nP015;Nikola Komak;Nexe 2;2026/27;20;;\nP016;Šimun Košturjak;Nexe 2;2026/27;21;;\nP017;Nikša Dozet;Nexe 2;2026/27;22;;\nP018;Karlo Perić;Nexe 2;2026/27;23;;\nP019;Ivan Miletić;Nexe 2;2026/27;25;;\nP020;Niko Kovač;Nexe 2;2026/27;27;;\n";
 const DEFAULT_XG = {'3p':0.7,'3v':0.6,'2k':0.7,'3g':0.85,'1k':0.4,'7p':0.75,'4v':0.45};
 const ZONE_NAMES = {'3p':'Centre, from the line','2k':'Wing, wide angle','3v':'9 m shot','7p':'Penalty (7 m)','1k':'Wing, narrow angle','3g':'Empty net','4v':'9 m shot, wide'};
 const ZONE_ORDER = ['3p','2k','3v','4v','7p','1k','3g'];
 const W = 1123, H = 794, M = 40, NPAGES = 4;
-const C = {ink:'#16202c', mut:'#667180', line:'#d9dee6', soft:'#f2f4f7', goal:'#2f6fdf', miss:'#d64545', xg:'#e08a1e', band:'#10263d', ok:'#1a8a3a'};
+const C = {ink:'#16202c', mut:'#667180', line:'#d9dee6', soft:'#f2f4f7', goal:'#2f6fdf', miss:'#d64545', xg:'#e08a1e', band:'#10263d', ok:'#1a8a3a', steal:'#0f9488'};
 const FONT = 'Arial, Helvetica, sans-serif';
 const $ = (id) => document.getElementById(id);
 
@@ -133,7 +136,59 @@ function parseCSV(text) {
   const head = split(lines[0]).map((h) => h.trim());
   return lines.slice(1).map((l, i) => { const c = split(l); const o = {_i: i}; head.forEach((h, j) => { o[h] = (c[j] ?? '').trim(); }); return o; });
 }
-function rosterMap() { const m = {}; state.roster.split(/\r?\n/).forEach((l) => { const [n, ...rest] = l.split(/[;,\t]/); const k = parseInt(n, 10); if (Number.isFinite(k) && rest.join(' ').trim()) m[k] = rest.join(' ').trim(); }); return m; }
+/* ---------- roster: number + team + date -> player ---------- */
+const ROSTER = { rows: [], fileRows: null, unknown: new Map() };
+const REG = new Map();
+function parseDate(v) { v = String(v || '').trim(); let m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(v); if (m) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`; m = /^(\d{1,2})\.\s*(\d{1,2})\.\s*(\d{4})/.exec(v); if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`; return ''; }
+function seasonRange(s) { const m = /(\d{4})\s*[\/-]\s*\d{2,4}/.exec(s || ''); if (!m) return null; const y = +m[1]; return [`${y}-07-01`, `${y + 1}-06-30`]; }
+function parseRoster(text) {
+  const lines = String(text || '').replace(/^﻿/, '').split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('//'));
+  if (!lines.length) return [];
+  const delim = lines[0].includes(';') ? ';' : lines[0].includes('\t') ? '\t' : ',';
+  const head = lines[0].split(delim).map((s) => s.trim().toLowerCase());
+  if (head.some((h) => ['number', 'broj', 'no'].includes(h))) {
+    const at = (names) => head.findIndex((h) => names.includes(h));
+    const I = {id: at(['player_id', 'id', 'licence', 'licenca']), name: at(['name', 'ime', 'player', 'igrac']), team: at(['team', 'tim', 'ekipa']), season: at(['season', 'sezona']), num: at(['number', 'broj', 'no']), from: at(['from', 'od']), to: at(['to', 'do'])};
+    return lines.slice(1).map((l) => { const c = l.split(delim).map((s) => s.trim()); const g = (k) => (I[k] >= 0 ? c[I[k]] || '' : ''); const n = parseInt(g('num'), 10); if (!Number.isFinite(n)) return null;
+      const nm = g('name'); return {id: g('id') || (nm ? 'name:' + nm.toLowerCase() : 'num:' + n), name: nm, team: g('team'), season: g('season'), num: n, from: parseDate(g('from')), to: parseDate(g('to'))}; }).filter(Boolean);
+  }
+  return lines.map((l) => { const [n, ...rest] = l.split(/[;,\t]/); const k = parseInt(n, 10); const nm = rest.join(' ').trim(); return Number.isFinite(k) && nm ? {id: 'num:' + k, name: nm, team: '', season: '', num: k, from: '', to: ''} : null; }).filter(Boolean);
+}
+function applyRoster() { ROSTER.rows = ROSTER.fileRows || parseRoster(state.roster); }
+function resolveP(team, date, n) {
+  const t = String(team || '').trim().toLowerCase();
+  const c = ROSTER.rows.filter((r) => r.num === n && (!r.team || !t || r.team.toLowerCase() === t)
+    && (!date || ((!r.from || r.from <= date) && (!r.to || r.to >= date) && (() => { const s = seasonRange(r.season); return !s || (s[0] <= date && date <= s[1]); })())));
+  const spec = (r) => (r.team ? 2 : 0) + (r.from || r.to ? 1 : 0);
+  return c.sort((a, b) => spec(b) - spec(a))[0] || null;
+}
+function resetReg() { REG.clear(); ROSTER.unknown.clear(); }
+function playerKey(team, date, n, where) {
+  if (n === null || n === undefined) return null;
+  const r = resolveP(team, date, n); const key = r ? 'p:' + r.id : 'n:' + n;
+  let e = REG.get(key); if (!e) { e = {name: r ? r.name : '', shirts: new Set()}; REG.set(key, e); }
+  e.shirts.add(n);
+  if (!r && ROSTER.rows.length) { const k = `${n}|${where}`; if (!ROSTER.unknown.has(k)) ROSTER.unknown.set(k, {n, where}); }
+  return key;
+}
+function label(key) { if (key === null || key === undefined) return ''; const e = REG.get(key); if (!e) return String(key); const sh = [...e.shirts].sort((a, b) => a - b).map((n) => '#' + n).join('/'); return e.name ? `${sh} ${e.name}` : sh; }
+function shirtOf(key) { const e = REG.get(key); return e && e.shirts.size ? Math.min(...e.shirts) : 999; }
+function colVal(rows, names) { for (const nm of names) { const r = rows.find((x) => x[nm]); if (r) return r[nm]; } return ''; }
+function showUnknown() {
+  const box = document.getElementById('unk'); if (!box) return;
+  const list = [...ROSTER.unknown.values()];
+  box.hidden = !list.length;
+  box.textContent = list.length ? `Not in the roster: ${list.slice(0, 12).map((u) => `#${u.n} (${u.where})`).join(', ')}${list.length > 12 ? ` and ${list.length - 12} more` : ''}. Add them to roster.csv or Settings.` : '';
+}
+function rosterStatus() {
+  const s = document.getElementById('rstat'), ta = document.getElementById('roster'); if (!s) return;
+  if (ROSTER.fileRows) { s.textContent = `Using roster.csv from the website (${ROSTER.fileRows.length} rows). Edit that file in GitHub to change the roster; the box below is ignored.`; ta.disabled = true; }
+  else { s.textContent = 'No roster.csv found next to this page, so the roster below is used (saved in this browser).'; ta.disabled = false; }
+}
+function loadRosterFile(after) {
+  applyRoster(); rosterStatus();
+  try { fetch('roster.csv', {cache: 'no-store'}).then((r) => (r.ok ? r.text() : '')).then((t) => { const rows = parseRoster(t); if (rows.length) { ROSTER.fileRows = rows; $('roster').value = t; applyRoster(); rosterStatus(); after(); } }).catch(() => {}); } catch (e) {}
+}
 const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 const fmtDate = (iso, short) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || ''); if (!m) return iso || '—'; return short ? `${+m[3]} ${MON[+m[2] - 1]}` : `${+m[3]} ${MON[+m[2] - 1]} ${m[1]}`; };
 const pct = (a, b) => (b ? Math.round(100 * a / b) : 0);
@@ -143,10 +198,13 @@ const f1 = (v) => (Math.round(v * 10) / 10).toFixed(1);
 /* ---------- one game ---------- */
 function analyse(g) {
   const ign = $('okvir').checked;
+  const gTeam = colVal(g.rows, ['Tim', 'Team', 'Ekipa']) || $('team').value;
+  const gDate = parseDate(colVal(g.rows, ['Datum', 'Date'])) || g.date;
+  const key = (n) => playerKey(gTeam, gDate, n, `${g.opp || '?'} ${fmtDate(gDate, true)}`);
   const ev = g.rows.map((r) => ({
     half: num(r.Poluvrijeme) || 1, clock: r.Vrijeme || '',
     min: num(r.Minuta) ?? (num(r.Sekunde) !== null ? Math.floor(num(r.Sekunde) / 60) + 1 : 1),
-    num: num(r.Igrac), ast: num(r.Asistent), out: (r.Ishod || '').toUpperCase(), blk: num(r.Blok) || 0,
+    num: key(num(r.Igrac)), shirt: num(r.Igrac), ast: key(num(r.Asistent)), out: (r.Ishod || '').toUpperCase(), blk: num(r.Blok) || 0,
     zone: (r.Zona || '').toLowerCase(), x: num(r.X_m), y: num(r.Y_m), tgt: (r.Gol_pozicija || '').toUpperCase(),
   })).filter((e) => !(ign && e.out === 'PROTIVNIK_OKVIR'));
   const shots = ev.filter((e) => e.out === 'GOL' || e.out === 'PROMASAJ').map((e) => {
@@ -155,18 +213,18 @@ function analyse(g) {
   });
   const goals = shots.reduce((a, s) => a + s.g, 0), xg = shots.reduce((a, s) => a + s.xg, 0);
   const us = num(g.us), them = num(g.them);
-  return {g, ev, shots, goals, xg, n: shots.length, tos: ev.filter((e) => e.out === 'TEHNICKA'), saves: ev.filter((e) => e.out === 'OBRANA'),
+  return {g, ev, shots, goals, xg, n: shots.length, tos: ev.filter((e) => e.out === 'TEHNICKA'), saves: ev.filter((e) => e.out === 'OBRANA'), steals: ev.filter((e) => e.out === 'OSVOJENA_LOPTA'),
     assists: shots.filter((s) => s.g && s.ast !== null).length, us, them,
     res: us !== null && them !== null ? (us > them ? 'W' : us < them ? 'L' : 'D') : ''};
 }
 
 /* ---------- all games ---------- */
 function aggregate() {
-  const R = rosterMap(); const name = (n) => (n === null ? '' : `#${n}${R[n] ? ' ' + R[n] : ''}`);
+  resetReg(); const name = label;
   const games = state.games.map(analyse).sort((a, b) => (a.g.date || '').localeCompare(b.g.date || ''));
-  const shots = games.flatMap((x) => x.shots), tos = games.flatMap((x) => x.tos.map((t) => ({...t, game: x.g.id}))), saves = games.flatMap((x) => x.saves.map((t) => ({...t, game: x.g.id})));
+  const shots = games.flatMap((x) => x.shots), tos = games.flatMap((x) => x.tos.map((t) => ({...t, game: x.g.id}))), saves = games.flatMap((x) => x.saves.map((t) => ({...t, game: x.g.id}))), steals = games.flatMap((x) => x.steals.map((t) => ({...t, game: x.g.id})));
   const sum = (a, f) => a.reduce((s, x) => s + f(x), 0);
-  const A = {games, shots, tos, saves, name, G: games.length};
+  const A = {games, shots, tos, saves, steals, name, G: games.length};
   A.goals = sum(shots, (s) => s.g); A.n = shots.length; A.xg = sum(shots, (s) => s.xg); A.gx = A.goals - A.xg;
   A.assists = shots.filter((s) => s.g && s.ast !== null).length;
   A.w = games.filter((x) => x.res === 'W').length; A.d = games.filter((x) => x.res === 'D').length; A.l = games.filter((x) => x.res === 'L').length;
@@ -177,11 +235,11 @@ function aggregate() {
   A.zones = zones.map((z) => { const s = shots.filter((x) => x.zone === z); return {z, n: s.length, g: sum(s, (x) => x.g), xg: sum(s, (x) => x.xg)}; });
   const blockOf = (m) => Math.min(5, Math.floor((Math.max(1, m) - 1) / 10));
   A.blocks = [0, 1, 2, 3, 4, 5].map((b) => { const s = shots.filter((x) => blockOf(x.min) === b); return {b, n: s.length, g: sum(s, (x) => x.g), to: tos.filter((t) => blockOf(t.min) === b).length}; });
-  const pn = new Set([...shots.map((s) => s.num), ...shots.filter((s) => s.g && s.ast !== null).map((s) => s.ast), ...tos.map((t) => t.num)].filter((n) => n !== null));
+  const pn = new Set([...shots.map((s) => s.num), ...shots.filter((s) => s.g && s.ast !== null).map((s) => s.ast), ...tos.map((t) => t.num), ...steals.map((t) => t.num)].filter((n) => n !== null));
   A.players = [...pn].map((n) => { const s = shots.filter((x) => x.num === n);
-    const gp = new Set([...s.map((x) => x.game), ...shots.filter((x) => x.ast === n).map((x) => x.game), ...tos.filter((t) => t.num === n).map((t) => t.game)]).size;
-    return {n, who: name(n), gp, sh: s.length, g: sum(s, (x) => x.g), xg: sum(s, (x) => x.xg), ast: shots.filter((x) => x.g && x.ast === n).length, to: tos.filter((t) => t.num === n).length}; })
-    .sort((a, b) => b.g - a.g || b.sh - a.sh || a.n - b.n);
+    const gp = new Set([...s.map((x) => x.game), ...shots.filter((x) => x.ast === n).map((x) => x.game), ...tos.filter((t) => t.num === n).map((t) => t.game), ...steals.filter((t) => t.num === n).map((t) => t.game)]).size;
+    return {n, who: name(n), gp, sh: s.length, g: sum(s, (x) => x.g), xg: sum(s, (x) => x.xg), ast: shots.filter((x) => x.g && x.ast === n).length, to: tos.filter((t) => t.num === n).length, st: steals.filter((t) => t.num === n).length}; })
+    .sort((a, b) => b.g - a.g || b.sh - a.sh || shirtOf(a.n) - shirtOf(b.n));
   A.gks = [...new Set(saves.map((s) => s.num))].filter((n) => n !== null).map((n) => { const s = saves.filter((x) => x.num === n); return {n, who: name(n), gp: new Set(s.map((x) => x.game)).size, sv: s.length}; }).sort((a, b) => b.sv - a.sv);
   const tg = {}; shots.forEach((s) => { const k = s.tgt || '?'; tg[k] = tg[k] || {n: 0, g: 0}; tg[k].n++; tg[k].g += s.g; }); A.targets = tg;
   const bins = [[0, 7, 'up to 7 m'], [7, 9, '7–9 m'], [9, 10.5, '9–10.5 m'], [10.5, 99, 'over 10.5 m']];
@@ -208,8 +266,9 @@ function findings(A) {
   if (top) F.push(['Key players', `Top scorer ${top.who} ${top.g}/${top.sh}` + (pm && pm.ast ? `; most assists ${pm.who} (${pm.ast})` : '') + (tv && tv.to ? `; most turnovers ${tv.who} (${tv.to}).` : '.')]);
   const tb = A.blocks.reduce((x, y) => (y.to > x.to ? y : x));
   if (tb.to >= 3) F.push(['Turnovers', `${A.tos.length} in total (${f1(A.tos.length / G)} per game); most in minutes ${tb.b * 10 + 1}–${tb.b * 10 + 10} (${tb.to}).`]);
+  if (A.steals.length) { const ts = [...A.players].sort((a, b) => b.st - a.st)[0]; const sg = A.games.filter((x) => x.steals.length).length; F.push(['Steals', `${A.steals.length} ball${A.steals.length === 1 ? '' : 's'} won in the ${sg} game${sg === 1 ? '' : 's'} where steals were logged (${f1(A.steals.length / sg)} per game)` + (ts && ts.st >= 2 ? `; most by ${ts.who} (${ts.st}).` : '.')]); }
   if (A.scoredGames) F.push(['Goalkeeping', `${A.savesScored} saves against ${A.conceded} goals conceded in games with a score: about ${pct(A.savesScored, A.savesScored + A.conceded)}% saved.`]);
-  return F.slice(0, 8);
+  return F.slice(0, 9);
 }
 
 /* ---------- svg helpers ---------- */
@@ -255,13 +314,13 @@ function page1(A) {
   let s = svgOpen() + header(A, 'Summary', 'Results, key numbers and findings', 1); const G = A.G;
   const tiles = [['Games', G, A.w + A.d + A.l ? `${A.w}W ${A.d}D ${A.l}L` : 'no scores entered'], ['Goals per game', f1(A.goals / G), `${A.goals} logged in total`], ['Shots per game', f1(A.n / G), `${A.n} in total`],
     ['Conversion', pct(A.goals, A.n) + '%', 'goals ÷ shots'], ['xG per game', f1(A.xg / G), `${f1(A.xg)} in total`], ['Goals − xG', sgn(A.gx), `${sgn(A.gx / G)} per game`],
-    ['Turnovers per game', f1(A.tos.length / G), `${A.tos.length} in total`], ['Save rate', A.scoredGames ? pct(A.savesScored, A.savesScored + A.conceded) + '%' : '—', A.scoredGames ? `${A.saves.length} saves in total` : 'needs scores']];
-  const tw = (W - 2 * M - 7 * 10) / 8;
+    ['Turnovers per game', f1(A.tos.length / G), `${A.tos.length} in total`], ['Steals', A.steals.length, `logged in ${A.games.filter((x) => x.steals.length).length} of ${G} games`], ['Save rate', A.scoredGames ? pct(A.savesScored, A.savesScored + A.conceded) + '%' : '—', A.scoredGames ? `${A.saves.length} saves in total` : 'needs scores']];
+  const tw = (W - 2 * M - (tiles.length - 1) * 10) / tiles.length;
   tiles.forEach(([k, v, d], i) => { const x = M + i * (tw + 10), y = 98; s += R(x, y, tw, 86, C.soft, 'rx="6"') + T(x + 10, y + 20, k, {fs: 10.5, c: C.mut}) + T(x + 10, y + 54, v, {fs: 27, w: 'bold', c: k === 'Goals − xG' ? (A.gx >= 0 ? C.ok : C.miss) : C.ink}) + T(x + 10, y + 74, d, {fs: 9.5, c: C.mut}); });
   s += T(M, 214, 'Games', {fs: 15, w: 'bold'});
   const rh = Math.max(15, Math.min(21, Math.floor(250 / (G + 1))));
-  s += table(M, 222, [{t: 'Date', w: 92, al: 'l'}, {t: 'Opponent', w: 170, al: 'l'}, {t: 'Score', w: 74}, {t: 'Result', w: 60}, {t: 'Shots', w: 60}, {t: 'Goals', w: 60, b: true}, {t: 'Conv.', w: 62}, {t: 'xG', w: 60}, {t: 'Goals − xG', w: 86}, {t: 'Assists', w: 66}, {t: 'Turnovers', w: 80}, {t: 'Saves', w: 60}],
-    A.games.map((x) => { const d = x.goals - x.xg; return [fmtDate(x.g.date, true), x.g.opp || '—', x.us !== null && x.them !== null ? `${x.us}:${x.them}` : '—', x.res ? {t: x.res, c: x.res === 'W' ? C.ok : x.res === 'L' ? C.miss : C.ink} : '—', x.n, x.goals, pct(x.goals, x.n) + '%', f1(x.xg), {t: sgn(d), c: d >= 1 ? C.ok : d <= -2 ? C.miss : C.ink}, x.assists, x.tos.length, x.saves.length]; }), rh, rh < 19 ? 10.5 : 11.5);
+  s += table(M, 222, [{t: 'Date', w: 92, al: 'l'}, {t: 'Opponent', w: 170, al: 'l'}, {t: 'Score', w: 74}, {t: 'Result', w: 60}, {t: 'Shots', w: 60}, {t: 'Goals', w: 60, b: true}, {t: 'Conv.', w: 62}, {t: 'xG', w: 60}, {t: 'Goals − xG', w: 86}, {t: 'Assists', w: 66}, {t: 'Turnovers', w: 80}, {t: 'Saves', w: 60}, {t: 'Steals', w: 60}],
+    A.games.map((x) => { const d = x.goals - x.xg; return [fmtDate(x.g.date, true), x.g.opp || '—', x.us !== null && x.them !== null ? `${x.us}:${x.them}` : '—', x.res ? {t: x.res, c: x.res === 'W' ? C.ok : x.res === 'L' ? C.miss : C.ink} : '—', x.n, x.goals, pct(x.goals, x.n) + '%', f1(x.xg), {t: sgn(d), c: d >= 1 ? C.ok : d <= -2 ? C.miss : C.ink}, x.assists, x.tos.length, x.saves.length, x.steals.length]; }), rh, rh < 19 ? 10.5 : 11.5);
   let y = 222 + rh * (G + 1) + 34; s += T(M, y, 'What stands out', {fs: 15, w: 'bold'}); y += 24;
   const F = findings(A); const colW = (W - 2 * M - 30) / 2; const half = Math.ceil(F.length / 2); let yy = [y, y];
   F.forEach(([b, t], i) => { const c = i < half ? 0 : 1; const x = M + c * (colW + 30); let cy = yy[c];
@@ -271,7 +330,7 @@ function page1(A) {
   return s + '</svg>';
 }
 function page2(A) {
-  let s = svgOpen() + header(A, 'Game by game', 'Goals vs xG, conversion and turnovers per game', 2);
+  let s = svgOpen() + header(A, 'Game by game', 'Goals vs xG, conversion, turnovers and steals per game', 2);
   const G = A.G, gx0 = M + 30, gw = W - 2 * M - 40, gh = 230, gy = 130;
   s += T(M, 112, 'Goals (bars) and xG (line) per game', {fs: 14, w: 'bold'});
   const mx = Math.max(...A.games.map((x) => Math.max(x.goals, x.xg)), 1) * 1.15; const Yg = (v) => gy + gh - gh * v / mx; const bw = gw / G;
@@ -283,7 +342,7 @@ function page2(A) {
   s += `<polyline points="${pts}" fill="none" stroke="${C.xg}" stroke-width="2.5"/>` + A.games.map((x, i) => `<circle cx="${gx0 + i * bw + bw / 2}" cy="${Yg(x.xg)}" r="4" fill="${C.xg}"/>`).join('');
   s += R(W - M - 250, 100, 10, 10, C.goal) + T(W - M - 236, 109, 'Goals', {fs: 10, c: C.mut}) + R(W - M - 190, 100, 10, 10, '#7fa5ea') + T(W - M - 176, 109, 'Goals, lost game', {fs: 10, c: C.mut}) + L(W - M - 80, 105, W - M - 64, 105, C.xg, 3) + T(W - M - 58, 109, 'xG', {fs: 10, c: C.mut});
   const cy0 = 440, ch = 200, cw = (W - 2 * M - 40) / 2;
-  s += T(M, cy0 - 12, 'Conversion per game', {fs: 14, w: 'bold'}) + T(M + cw + 40, cy0 - 12, 'Turnovers and saves per game', {fs: 14, w: 'bold'});
+  s += T(M, cy0 - 12, 'Conversion per game', {fs: 14, w: 'bold'}) + T(M + cw + 40, cy0 - 12, 'Turnovers, saves, steals per game', {fs: 14, w: 'bold'});
   const Yc = (v) => cy0 + 10 + ch - ch * v / 100; const bw2 = cw / G;
   [25, 50, 75].forEach((t) => { s += L(M + 24, Yc(t), M + 24 + cw - 24, Yc(t), '#eceff3') + T(M + 18, Yc(t) + 4, t + '%', {fs: 9.5, c: C.mut, a: 'end'}); });
   const avg = pct(A.goals, A.n); s += L(M + 24, Yc(avg), M + cw, Yc(avg), C.mut, 1, 'stroke-dasharray="4 4"') + T(M + 28, Yc(avg) + 13, `average ${avg}%`, {fs: 9.5, c: C.mut});
@@ -291,12 +350,13 @@ function page2(A) {
   s += `<polyline points="${cp}" fill="none" stroke="${C.goal}" stroke-width="2.5"/>`;
   A.games.forEach((x, i) => { const cx = M + 24 + i * (cw - 24) / G + (cw - 24) / G / 2, v = pct(x.goals, x.n); s += `<circle cx="${cx}" cy="${Yc(v)}" r="4" fill="${C.goal}"/>` + T(cx, Yc(v) - 9, v + '%', {fs: 10, a: 'middle', w: 'bold'})
     + T(cx, cy0 + ch + 28, G > 10 ? fmtDate(x.g.date, true) : (x.g.opp || '—'), {fs: G > 10 ? 9 : 10, a: 'middle', c: C.ink}); });
-  const tx0 = M + cw + 40, mt = Math.max(1, ...A.games.map((x) => Math.max(x.tos.length, x.saves.length))); const Yt = (v) => cy0 + 10 + ch - ch * v / (mt * 1.15);
-  A.games.forEach((x, i) => { const cx = tx0 + i * bw2 + bw2 / 2, w = Math.min(18, bw2 * 0.3);
-    s += R(cx - w - 1, Yt(x.tos.length), w, cy0 + 10 + ch - Yt(x.tos.length), C.miss, 'rx="2"') + T(cx - w / 2 - 1, Yt(x.tos.length) - 4, x.tos.length, {fs: 9.5, a: 'middle', c: C.miss})
-      + R(cx + 1, Yt(x.saves.length), w, cy0 + 10 + ch - Yt(x.saves.length), '#5b6878', 'rx="2"') + T(cx + 1 + w / 2, Yt(x.saves.length) - 4, x.saves.length, {fs: 9.5, a: 'middle', c: '#5b6878'})
+  const tx0 = M + cw + 40, mt = Math.max(1, ...A.games.map((x) => Math.max(x.tos.length, x.saves.length, x.steals.length))); const Yt = (v) => cy0 + 10 + ch - ch * v / (mt * 1.15);
+  A.games.forEach((x, i) => { const cx = tx0 + i * bw2 + bw2 / 2, w = Math.min(14, bw2 * 0.22);
+    const bar = (x0, v, col) => R(x0, Yt(v), w, cy0 + 10 + ch - Yt(v), col, 'rx="2"') + T(x0 + w / 2, Yt(v) - 4, v, {fs: 9.5, a: 'middle', c: col});
+    s += bar(cx - 1.5 * w - 2, x.tos.length, C.miss) + bar(cx - w / 2, x.saves.length, '#5b6878') + bar(cx + w / 2 + 2, x.steals.length, C.steal)
       + T(cx, cy0 + ch + 28, G > 10 ? fmtDate(x.g.date, true) : (x.g.opp || '—'), {fs: G > 10 ? 9 : 10, a: 'middle', c: C.ink}); });
-  s += L(tx0, cy0 + 10 + ch, tx0 + cw, cy0 + 10 + ch, '#9aa3ad') + R(tx0 + cw - 160, cy0 - 22, 10, 10, C.miss) + T(tx0 + cw - 146, cy0 - 13, 'Turnovers', {fs: 10, c: C.mut}) + R(tx0 + cw - 80, cy0 - 22, 10, 10, '#5b6878') + T(tx0 + cw - 66, cy0 - 13, 'GK saves', {fs: 10, c: C.mut});
+  const lx = tx0 + cw - 185;
+  s += L(tx0, cy0 + 10 + ch, tx0 + cw, cy0 + 10 + ch, '#9aa3ad') + R(lx, cy0 - 22, 10, 10, C.miss) + T(lx + 14, cy0 - 13, 'Turnovers', {fs: 10, c: C.mut}) + R(lx + 73, cy0 - 22, 10, 10, '#5b6878') + T(lx + 87, cy0 - 13, 'GK saves', {fs: 10, c: C.mut}) + R(lx + 141, cy0 - 22, 10, 10, C.steal) + T(lx + 155, cy0 - 13, 'Steals', {fs: 10, c: C.mut});
   return s + '</svg>';
 }
 function page3(A) {
@@ -332,12 +392,12 @@ function page4(A) {
     + T(x + bw / 2, fy + fh + 15, `${b.b * 10 + 1}–${b.b * 10 + 10}′`, {fs: 10.5, a: 'middle', c: C.mut}) + T(x + bw / 2, fy + fh + 30, `${b.to} TO`, {fs: 10.5, a: 'middle', c: C.mut}); });
   const ty = 380; s += T(M, ty, 'Players, all games', {fs: 14, w: 'bold'});
   const rows = A.players; const rh = Math.max(14, Math.min(21, Math.floor(350 / (rows.length + 1))));
-  s += table(M, ty + 8, [{t: 'Player', w: 170, al: 'l'}, {t: 'Games', w: 54}, {t: 'Shots', w: 54}, {t: 'Goals', w: 54, b: true}, {t: 'Per game', w: 66}, {t: 'Conv.', w: 56}, {t: 'xG', w: 54}, {t: 'Goals − xG', w: 80}, {t: 'Assists', w: 60}, {t: 'TO', w: 44}],
-    rows.map((p) => { const d = p.g - p.xg; return [p.who, p.gp, p.sh, p.g, f1(p.g / Math.max(1, p.gp)), p.sh ? pct(p.g, p.sh) + '%' : '—', f1(p.xg), p.sh ? {t: sgn(d), c: d >= 1 ? C.ok : d <= -2 ? C.miss : C.ink} : '—', p.ast, p.to]; }), rh, rh < 18 ? 10 : 11.5);
+  s += table(M, ty + 8, [{t: 'Player', w: 160, al: 'l'}, {t: 'Games', w: 54}, {t: 'Shots', w: 54}, {t: 'Goals', w: 54, b: true}, {t: 'Per game', w: 66}, {t: 'Conv.', w: 56}, {t: 'xG', w: 54}, {t: 'Goals − xG', w: 80}, {t: 'Assists', w: 60}, {t: 'TO', w: 44}, {t: 'Steals', w: 52}],
+    rows.map((p) => { const d = p.g - p.xg; return [p.who, p.gp, p.sh, p.g, f1(p.g / Math.max(1, p.gp)), p.sh ? pct(p.g, p.sh) + '%' : '—', f1(p.xg), p.sh ? {t: sgn(d), c: d >= 1 ? C.ok : d <= -2 ? C.miss : C.ink} : '—', p.ast, p.to, p.st]; }), rh, rh < 18 ? 10 : 11.5);
   const gx = 790; s += T(gx, ty, 'Goalkeepers, all games', {fs: 14, w: 'bold'});
   s += table(gx, ty + 8, [{t: 'Goalkeeper', w: 150, al: 'l'}, {t: 'Games', w: 70}, {t: 'Saves', w: 73, b: true}], A.gks.map((g) => [g.who, g.gp, g.sv]));
   const xs = Object.entries(state.xg).map(([k, v]) => `${k} ${v}`).join(' · ');
-  s += T(M, H - 16, `Games = games with at least one logged shot, assist or turnover. xG per zone: ${xs}, minus ${state.blkAdj} per blocker.`, {fs: 9, c: C.mut});
+  s += T(M, H - 16, `Games = games with at least one logged shot, assist, turnover or steal. xG per zone: ${xs}, minus ${state.blkAdj} per blocker.`, {fs: 9, c: C.mut});
   return s + '</svg>';
 }
 
@@ -347,11 +407,11 @@ function render() {
   const has = state.games.length > 0;
   $('empty').hidden = has; $('games').hidden = !has;
   renderGames();
-  if (!has) { $('sheets').replaceChildren(); $('pdf').disabled = true; return; }
+  if (!has) { $('sheets').replaceChildren(); $('pdf').disabled = true; ROSTER.unknown.clear(); showUnknown(); return; }
   const A = aggregate();
   pages = [page1(A), page2(A), page3(A), page4(A)];
   $('sheets').innerHTML = pages.map((p, i) => `<div class="sheet" aria-label="Overview page ${i + 1}">${p}</div>`).join('');
-  $('pdf').disabled = !window.jspdf;
+  $('pdf').disabled = !window.jspdf; showUnknown();
 }
 let gamesSig = '';
 function renderGames() {
@@ -370,7 +430,7 @@ let seq = 0;
 function addGame(file, text, extra = {}) {
   const rows = parseCSV(text); if (!rows.length || !('Ishod' in rows[0])) return false;
   const opp = rows[0].Utakmica || ''; const dm = /(\d{4}-\d{2}-\d{2})/.exec(file);
-  state.games.push({id: extra.id || 'g' + Date.now().toString(36) + (++seq), file, text, rows, opp: extra.opp ?? (opp ? opp.charAt(0).toUpperCase() + opp.slice(1) : ''), date: extra.date ?? (dm ? dm[1] : ''), us: extra.us || '', them: extra.them || ''});
+  state.games.push({id: extra.id || 'g' + Date.now().toString(36) + (++seq), file, text, rows, opp: extra.opp ?? (opp ? opp.charAt(0).toUpperCase() + opp.slice(1) : ''), date: extra.date ?? (parseDate(colVal(rows, ['Datum', 'Date'])) || (dm ? dm[1] : '')), us: extra.us ?? colVal(rows, ['Rezultat_mi']), them: extra.them ?? colVal(rows, ['Rezultat_protivnik'])});
   return true;
 }
 function addFiles(files) {
@@ -391,7 +451,7 @@ function buildSettings() {
   i.addEventListener('input', () => { const v = parseFloat(i.value); if (Number.isFinite(v)) { state.blkAdj = v; persist(); render(); } }); l.append(i); box.append(l);
   $('roster').value = state.roster;
 }
-$('roster').addEventListener('input', () => { state.roster = $('roster').value; persist(); render(); });
+$('roster').addEventListener('input', () => { state.roster = $('roster').value; persist(); applyRoster(); render(); });
 ['team', 'title'].forEach((id) => $(id).addEventListener('input', () => { if (id === 'team') persist(); render(); }));
 $('okvir').addEventListener('change', render);
 $('clear').addEventListener('click', () => { state.games = []; saveGames(); $('fname').textContent = 'or click to choose files (several at once)'; render(); });
@@ -429,6 +489,7 @@ $('msg').textContent = window.jspdf ? '' : 'PDF library did not load (needs inte
 if (window.claude && window.claude.use) window.claude.use('downloads').then((d) => { downloads = d; }).catch(() => {});
 
 buildSettings();
+loadRosterFile(() => render());
 render();
 }
 </script>
