@@ -1,39 +1,39 @@
-player_id;name;team;season;number;from;to
-P001;Nikola Krivošija;Nexe 2;2026/27;1;;
-P002;Matko Rotim;Nexe 2;2026/27;2;;
-P003;Fran Trošelj;Nexe 2;2026/27;4;;
-P004;Jakov Ćurak;Nexe 2;2026/27;6;;
-P005;Josip Čulo;Nexe 2;2026/27;7;;
-P006;Gabrijel Markota;Nexe 2;2026/27;8;;
-P007;Lukas Palković;Nexe 2;2026/27;9;;
-P008;Ivano Krivošija;Nexe 2;2026/27;10;;
-P009;Petar Barišić;Nexe 2;2026/27;11;;
-P010;Predrag Serdar;Nexe 2;2026/27;12;;
-P011;Roko Božić;Nexe 2;2026/27;13;;
-P012;Vedran Stošić;Nexe 2;2026/27;16;;
-P013;Jovan Jovicevic;Nexe 2;2026/27;17;;
-P014;Stjepan Javorček;Nexe 2;2026/27;19;;
-P015;Nikola Komak;Nexe 2;2026/27;20;;
-P016;Šimun Košturjak;Nexe 2;2026/27;21;;
-P017;Nikša Dozet;Nexe 2;2026/27;22;;
-P018;Karlo Perić;Nexe 2;2026/27;23;;
-P019;Ivan Miletić;Nexe 2;2026/27;25;;
-P020;Niko Kovač;Nexe 2;2026/27;27;;
-P021;Loris Hromin;Nexe;2026/27;5;;
-P004;Jakov Ćurak;Nexe;2026/27;6;;
-P005;Josip Čulo;Nexe;2026/27;7;;
-P022;Ibrahim Haseljić;Nexe;2026/27;8;;
-P023;Lucian Krajcar;Nexe;2026/27;9;;
-P009;Petar Barišić;Nexe;2026/27;11;;
-P024;Petar Krupić;Nexe;2026/27;13;;
-P025;Mihailo Radovanović;Nexe;2026/27;16;;
-P026;Filip Odak;Nexe;2026/27;18;;
-P027;Ivan Barbić;Nexe;2026/27;21;;
-P028;Andrija Stankov;Nexe;2026/27;23;;
-P029;Luka Moslavac;Nexe;2026/27;27;;
-P030;Aleksandar Cenić;Nexe;2026/27;33;;
-P031;Ognjen Cenić;Nexe;2026/27;34;;
-P032;Leon Vučko;Nexe;2026/27;39;;
-P033;Tin Lučin;Nexe;2026/27;41;;
-P034;Krešimir Kozina;Nexe;2026/27;44;;
-P035;Marcel Jastrzebski;Nexe;2026/27;75;;
+player_id;name;team;season;number;from;to;position
+P001;Nikola Krivošija;Nexe 2;2026/27;1;;;GK
+P002;Matko Rotim;Nexe 2;2026/27;2;;;
+P003;Fran Trošelj;Nexe 2;2026/27;4;;;
+P004;Jakov Ćurak;Nexe 2;2026/27;6;;;
+P005;Josip Čulo;Nexe 2;2026/27;7;;;
+P006;Gabrijel Markota;Nexe 2;2026/27;8;;;
+P007;Lukas Palković;Nexe 2;2026/27;9;;;
+P008;Ivano Krivošija;Nexe 2;2026/27;10;;;
+P009;Petar Barišić;Nexe 2;2026/27;11;;;
+P010;Predrag Serdar;Nexe 2;2026/27;12;;;GK
+P011;Roko Božić;Nexe 2;2026/27;13;;;
+P012;Vedran Stošić;Nexe 2;2026/27;16;;;
+P013;Jovan Jovicevic;Nexe 2;2026/27;17;;;
+P014;Stjepan Javorček;Nexe 2;2026/27;19;;;
+P015;Nikola Komak;Nexe 2;2026/27;20;;;
+P016;Šimun Košturjak;Nexe 2;2026/27;21;;;
+P017;Nikša Dozet;Nexe 2;2026/27;22;;;
+P018;Karlo Perić;Nexe 2;2026/27;23;;;
+P019;Ivan Miletić;Nexe 2;2026/27;25;;;
+P020;Niko Kovač;Nexe 2;2026/27;27;;;
+P021;Loris Hromin;Nexe;2026/27;5;;;
+P004;Jakov Ćurak;Nexe;2026/27;6;;;
+P005;Josip Čulo;Nexe;2026/27;7;;;
+P022;Ibrahim Haseljić;Nexe;2026/27;8;;;
+P023;Lucian Krajcar;Nexe;2026/27;9;;;
+P009;Petar Barišić;Nexe;2026/27;11;;;
+P024;Petar Krupić;Nexe;2026/27;13;;;
+P025;Mihailo Radovanović;Nexe;2026/27;16;;;GK
+P026;Filip Odak;Nexe;2026/27;18;;;
+P027;Ivan Barbić;Nexe;2026/27;21;;;
+P028;Andrija Stankov;Nexe;2026/27;23;;;
+P029;Luka Moslavac;Nexe;2026/27;27;;;
+P030;Aleksandar Cenić;Nexe;2026/27;33;;;
+P031;Ognjen Cenić;Nexe;2026/27;34;;;
+P032;Leon Vučko;Nexe;2026/27;39;;;
+P033;Tin Lučin;Nexe;2026/27;41;;;
+P034;Krešimir Kozina;Nexe;2026/27;44;;;
+P035;Marcel Jastrzebski;Nexe;2026/27;75;;;GK
