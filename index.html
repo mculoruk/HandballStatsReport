@@ -70,7 +70,6 @@ textarea{min-height:150px;font-size:14px;font-family:Arial,Helvetica,sans-serif}
       <label>Opponent<input id="opp"></label>
       <label>Date<input id="date" type="date"></label>
       <label>Final score (us : them)<span class="score"><input id="sUs" inputmode="numeric" aria-label="Our goals"> : <input id="sThem" inputmode="numeric" aria-label="Their goals"></span></label>
-      <label class="chk"><input type="checkbox" id="okvir" checked> Ignore PROTIVNIK_OKVIR events</label>
     </div>
     <div class="go">
       <button id="pdf" disabled>Export PDF</button>
@@ -199,7 +198,7 @@ function build() {
     num: key(num(r.Igrac)), shirt: num(r.Igrac), ast: key(num(r.Asistent)), out: (r.Ishod || '').toUpperCase(), blk: num(r.Blok) || 0,
     zone: (r.Zona || '').toLowerCase(), x: num(r.X_m), y: num(r.Y_m), tgt: (r.Gol_pozicija || '').toUpperCase(),
   }));
-  const ev = all.filter((e) => !state.excl.has(e.i) && !($('okvir').checked && e.out === 'PROTIVNIK_OKVIR'));
+  const ev = all.filter((e) => !state.excl.has(e.i) && !e.out.startsWith('PROTIVNIK'));  // opponent events from old app versions are ignored
   const unknownZones = new Set();
   const shots = ev.filter((e) => e.out === 'GOL' || e.out === 'PROMASAJ').map((e) => {
     let base = state.xg[e.zone]; if (base === undefined) { unknownZones.add(e.zone || '?'); base = 0.5; }
@@ -214,7 +213,6 @@ function build() {
   const S = {
     all, ev, shots, tos, saves, steals, goals, xg, n: shots.length, conv: pct(goals, shots.length), gx: goals - xg,
     assists: shots.filter((s) => s.g && s.ast !== null).length, blocked: shots.filter((s) => s.blk > 0),
-    oppWide: ev.filter((e) => e.out === 'PROTIVNIK_IZVAN').length, oppFrame: ev.filter((e) => e.out === 'PROTIVNIK_OKVIR').length,
     us, them, unknownZones, name,
   };
   S.halves = [1, 2].map((h) => { const s = shots.filter((x) => x.half === h); return {h, n: s.length, g: sum(s, (x) => x.g), xg: sum(s, (x) => x.xg), to: tos.filter((t) => t.half === h).length, sv: saves.filter((t) => t.half === h).length, st: steals.filter((t) => t.half === h).length}; });
@@ -317,7 +315,7 @@ function page1(S) {
     S.players.filter((p) => p.sh).slice(0, 6).map((p) => [p.who, p.g, p.sh, pct(p.g, p.sh) + '%', p.ast]));
   const notes = [];
   if (state.excl.size) notes.push(`${state.excl.size} logged event${state.excl.size > 1 ? 's' : ''} left out as corrections.`);
-  if ($('okvir').checked) notes.push('PROTIVNIK_OKVIR events ignored; save rate uses goals conceded from the final score.');
+  if (S.them !== null) notes.push('Save rate uses goals conceded from the final score.');
   if (S.unknownZones.size) notes.push(`Unknown zone code ${[...S.unknownZones].join(', ')} counted at 0.5 xG.`);
   notes.forEach((n, i) => { s += T(M, H - 52 + i * 14, '• ' + n, {fs: 10, c: C.mut}); });
   return s + '</svg>';
@@ -366,8 +364,6 @@ function page3(S) {
   let gy = ty + 10 + 22 * (S.gks.length + 1) + 26; const sv = S.saves.length;
   const gl = [];
   if (S.them !== null) gl.push(`${sv} saves, ${S.them} goals conceded: ${pct(sv, sv + S.them)}% save rate`);
-  if (S.oppWide) gl.push(`Opponent shots off target (logged): ${S.oppWide}`);
-  if (!$('okvir').checked && S.oppFrame) gl.push(`PROTIVNIK_OKVIR events (logged): ${S.oppFrame}`);
   gl.forEach((g) => { s += T(gx, gy, g, {fs: 11.5, c: '#333c48'}); gy += 18; });
   const xs = Object.entries(state.xg).map(([k, v]) => `${k} ${v}`).join(' · ');
   s += T(M, H - 16, `xG per zone: ${xs}, minus ${state.blkAdj} per blocker.`, {fs: 9, c: C.mut});
@@ -414,7 +410,6 @@ function buildSettings() {
 }
 $('roster').addEventListener('input', () => { state.roster = $('roster').value; persist(); applyRoster(); render(); });
 ['team', 'opp', 'date', 'sUs', 'sThem'].forEach((id) => $(id).addEventListener('input', () => { if (id === 'team') persist(); render(); }));
-$('okvir').addEventListener('change', render);
 const drop = $('drop'), file = $('file');
 drop.addEventListener('click', () => file.click());
 drop.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); file.click(); } });

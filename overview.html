@@ -73,7 +73,6 @@ textarea{min-height:150px;font-size:14px;font-family:Arial,Helvetica,sans-serif}
     <div class="fields">
       <label>Our team<input id="team" value="Nexe 2"></label>
       <label>Overview title<input id="title" placeholder="e.g. November games"></label>
-      <label class="chk"><input type="checkbox" id="okvir" checked> Ignore PROTIVNIK_OKVIR events</label>
     </div>
     <div class="go">
       <button id="pdf" disabled>Export PDF</button>
@@ -197,7 +196,6 @@ const f1 = (v) => (Math.round(v * 10) / 10).toFixed(1);
 
 /* ---------- one game ---------- */
 function analyse(g) {
-  const ign = $('okvir').checked;
   const gTeam = colVal(g.rows, ['Tim', 'Team', 'Ekipa']) || $('team').value;
   const gDate = parseDate(colVal(g.rows, ['Datum', 'Date'])) || g.date;
   const key = (n) => playerKey(gTeam, gDate, n, `${g.opp || '?'} ${fmtDate(gDate, true)}`);
@@ -206,7 +204,7 @@ function analyse(g) {
     min: num(r.Minuta) ?? (num(r.Sekunde) !== null ? Math.floor(num(r.Sekunde) / 60) + 1 : 1),
     num: key(num(r.Igrac)), shirt: num(r.Igrac), ast: key(num(r.Asistent)), out: (r.Ishod || '').toUpperCase(), blk: num(r.Blok) || 0,
     zone: (r.Zona || '').toLowerCase(), x: num(r.X_m), y: num(r.Y_m), tgt: (r.Gol_pozicija || '').toUpperCase(),
-  })).filter((e) => !(ign && e.out === 'PROTIVNIK_OKVIR'));
+  })).filter((e) => !e.out.startsWith('PROTIVNIK'));  // opponent events from old app versions are ignored
   const shots = ev.filter((e) => e.out === 'GOL' || e.out === 'PROMASAJ').map((e) => {
     let base = state.xg[e.zone]; if (base === undefined) base = 0.5;
     return {...e, g: e.out === 'GOL' ? 1 : 0, xg: Math.max(0, base - state.blkAdj * e.blk), game: g.id};
@@ -326,7 +324,7 @@ function page1(A) {
   F.forEach(([b, t], i) => { const c = i < half ? 0 : 1; const x = M + c * (colW + 30); let cy = yy[c];
     s += `<circle cx="${x + 4}" cy="${cy - 4}" r="3" fill="${C.goal}"/>` + T(x + 14, cy, b, {fs: 12, w: 'bold'}); cy += 16;
     wrap(t, colW - 20, 11.5).forEach((ln) => { s += T(x + 14, cy, ln, {fs: 11.5, c: '#333c48'}); cy += 15; }); yy[c] = cy + 8; });
-  if ($('okvir').checked) s += T(M, H - 16, 'PROTIVNIK_OKVIR events ignored; save rate uses goals conceded from the entered scores.', {fs: 9, c: C.mut});
+  if (A.scoredGames) s += T(M, H - 16, 'Save rate uses goals conceded from the entered scores.', {fs: 9, c: C.mut});
   return s + '</svg>';
 }
 function page2(A) {
@@ -453,7 +451,6 @@ function buildSettings() {
 }
 $('roster').addEventListener('input', () => { state.roster = $('roster').value; persist(); applyRoster(); render(); });
 ['team', 'title'].forEach((id) => $(id).addEventListener('input', () => { if (id === 'team') persist(); render(); }));
-$('okvir').addEventListener('change', render);
 $('clear').addEventListener('click', () => { state.games = []; saveGames(); $('fname').textContent = 'or click to choose files (several at once)'; render(); });
 const drop = $('drop'), file = $('file');
 drop.addEventListener('click', () => file.click());
