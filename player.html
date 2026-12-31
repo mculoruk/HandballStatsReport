@@ -166,9 +166,13 @@ function resolveP(team, date, n) {
   return c.sort((a, b) => spec(b) - spec(a))[0] || null;
 }
 function resetReg() { REG.clear(); ROSTER.unknown.clear(); }
-function playerKey(team, date, n, where) {
+// pid = player_id from the CSV (Igrac_ID / Asistent_ID). It wins over the shirt number; older CSVs without it use the number.
+function playerKey(team, date, n, where, pid) {
   if (n === null || n === undefined) return null;
-  const r = resolveP(team, date, n); const key = r ? 'p:' + r.id : 'n:' + n;
+  pid = String(pid || '').trim();
+  let r = pid ? ROSTER.rows.find((x) => x.id === pid) || null : resolveP(team, date, n);
+  if (pid && !r) { const byNum = resolveP(team, date, n); if (byNum && /^(num|name):/.test(byNum.id)) r = byNum; }  // simple "number;name" roster has no IDs
+  const key = r ? 'p:' + r.id : pid ? 'p:' + pid : 'n:' + n;
   let e = REG.get(key); if (!e) { e = {name: r ? r.name : '', shirts: new Set()}; REG.set(key, e); }
   e.shirts.add(n);
   if (!r && ROSTER.rows.length) { const k = `${n}|${where}`; if (!ROSTER.unknown.has(k)) ROSTER.unknown.set(k, {n, where}); }
@@ -203,11 +207,11 @@ const sum = (a, f) => a.reduce((s, x) => s + f(x), 0);
 function events(g) {
   const gTeam = colVal(g.rows, ['Tim', 'Team', 'Ekipa']) || $('team').value;
   const gDate = parseDate(colVal(g.rows, ['Datum', 'Date'])) || g.date;
-  const key = (n) => playerKey(gTeam, gDate, n, `${g.opp || '?'} ${fmtDate(gDate, true)}`);
+  const key = (n, pid) => playerKey(gTeam, gDate, n, `${g.opp || '?'} ${fmtDate(gDate, true)}`, pid);
   return g.rows.map((r) => ({
     game: g.id, half: num(r.Poluvrijeme) || 1, clock: r.Vrijeme || '',
     min: num(r.Minuta) ?? (num(r.Sekunde) !== null ? Math.floor(num(r.Sekunde) / 60) + 1 : 1),
-    num: key(num(r.Igrac)), shirt: num(r.Igrac), ast: key(num(r.Asistent)), out: (r.Ishod || '').toUpperCase(), blk: num(r.Blok) || 0,
+    num: key(num(r.Igrac), r.Igrac_ID), shirt: num(r.Igrac), ast: key(num(r.Asistent), r.Asistent_ID), out: (r.Ishod || '').toUpperCase(), blk: num(r.Blok) || 0,
     zone: (r.Zona || '').toLowerCase(), x: num(r.X_m), y: num(r.Y_m), tgt: (r.Gol_pozicija || '').toUpperCase(),
   })).filter((e) => !e.out.startsWith('PROTIVNIK')).map((e) => {  // opponent events from old app versions are ignored
     if (e.out !== 'GOL' && e.out !== 'PROMASAJ') return e;
@@ -241,8 +245,10 @@ function playerStats(Mo, n) {
   const zones = [...new Set([...ZONE_ORDER, ...ps.map((s) => s.zone)])].filter((z) => ps.some((s) => s.zone === z));
   P.zones = zones.map((z) => { const s = ps.filter((x) => x.zone === z), t = shots.filter((x) => x.zone === z); return {z, n: s.length, g: sum(s, (x) => x.g), xg: sum(s, (x) => x.xg), tn: t.length, tg: sum(t, (x) => x.g)}; });
   const tg = {}; ps.forEach((s) => { const k = s.tgt || '?'; tg[k] = tg[k] || {n: 0, g: 0}; tg[k].n++; tg[k].g += s.g; }); P.targets = tg;
-  const bins = [[0, 7, 'up to 7 m'], [7, 9, '7–9 m'], [9, 10.5, '9–10.5 m'], [10.5, 99, 'over 10.5 m']];
+  const bins = [[-1, 7, 'up to 7 m'], [7, 9, '7–9 m'], [9, 10.5, '9–10.5 m'], [10.5, 99, 'over 10.5 m']];
   P.dist = bins.map(([a, b, l]) => { const s = ps.filter((x) => x.x !== null && x.y !== null && Math.hypot(x.x - 10, x.y) > a && Math.hypot(x.x - 10, x.y) <= b); return {l, n: s.length, g: sum(s, (x) => x.g)}; });
+  P.angle = angleBins(ps);
+  P.q = scopes(ps);
   P.noLoc = ps.filter((s) => s.x === null || s.y === null).length;
   const cnt = (arr, key) => { const m = new Map(); arr.forEach((s) => { const k = s[key]; if (k !== null) m.set(k, (m.get(k) || 0) + 1); }); return [...m].map(([k, v]) => ({who: name(k), v})).sort((a, b) => b.v - a.v); };
   P.from = cnt(recv, 'ast'); P.to = cnt(astG, 'num');
@@ -267,6 +273,10 @@ function findings(P) {
   if (P.sv.length) F.push(['Goalkeeping', `${P.sv.length} saves in ${P.played.filter((p) => p.sv).length} games.`]);
   return F.slice(0, 9);
 }
+
+// Shot angle from the centre line, in degrees: 0 = straight in front of the goal, 90 = on the goal line (same as Kut_st in the CSV). Penalties are left out: they are always 0.
+const ANGLES = [[0, 25, '0–25°'], [25, 45, '25–45°'], [45, 75, '45–75°'], [75, 91, 'over 75°']];
+const angleBins = (list) => ANGLES.map(([a, b, l]) => { const s = list.filter((x) => { if (x.x === null || x.y === null || x.zone === '7p') return false; const d = Math.atan2(Math.abs(x.x - 10), Math.max(x.y, 0.0001)) * 180 / Math.PI; return d >= a && d < b; }); return {l, n: s.length, g: s.reduce((t, x) => t + x.g, 0)}; });
 
 /* ---------- svg helpers ---------- */
 const T = (x, y, txt, o = {}) => `<text x="${x}" y="${y}" font-size="${o.fs || 12}" fill="${o.c || C.ink}"${o.a ? ` text-anchor="${o.a}"` : ''}${o.w ? ` font-weight="${o.w}"` : ''}>${esc(txt)}</text>`;
@@ -314,6 +324,42 @@ function goalGrid(targets, gx, gy, cw, ch) {
   return s;
 }
 
+/* ---------- what is counted: every chart says which shots it uses and which it leaves out ---------- */
+const pl = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+function scopes(shots) {
+  const n = shots.length, isPen = (s) => s.zone === '7p', noPos = shots.filter((s) => s.x === null || s.y === null), pen = shots.filter(isPen).length;
+  const penPos = pen - noPos.filter(isPen).length, off = shots.filter((s) => s.tgt === 'OUT').length, cell = shots.filter((s) => /^[TMB][LCR]$/.test(s.tgt)).length;
+  const line = (k, incl, out) => `${k === n ? `All ${n} shots` : `${k} of ${n} shots`}${incl ? `, incl. ${pl(incl, 'penalty', 'penalties')}` : ''}.${out.length ? ` Left out: ${out.join(', ')}.` : ''}`;
+  const np = noPos.length ? [noPos.every((s) => s.zone === '3g') ? pl(noPos.length, 'empty-net shot (no position)', 'empty-net shots (no position)') : `${noPos.length} without a position`] : [];
+  const far = shots.filter((s) => s.y !== null && s.y > 12.2).length;
+  const cellPen = shots.filter((s) => isPen(s) && /^[TMB][LCR]$/.test(s.tgt)).length;
+  return {
+    map: line(n - noPos.length, penPos, np) + (far ? ` ${pl(far, 'shot', 'shots')} from over 12 m drawn at the edge.` : ''),
+    dist: line(n - noPos.length, penPos, np), angle: '0° = straight in front. ' + line(n - noPos.length - penPos, 0, (penPos ? [pl(penPos, 'penalty', 'penalties')] : []).concat(np)),
+    goal: line(cell, cellPen, [...(off ? [`${off} off target`] : []), ...(n - cell - off ? [`${n - cell - off} without a goal cell`] : [])]),
+    all: line(n, pen, []), pen, empty: shots.filter((s) => s.zone === '3g').length };
+}
+const sub = (x, y, txt, fs = 10) => T(x, y, txt, {fs, c: C.mut});
+function notesBlock(notes, x, y, w, cols = 1) {
+  const cw = (w - (cols - 1) * 30) / cols, L1 = notes.map((n) => wrap('• ' + n, cw, 10)), total = L1.reduce((a, l) => a + l.length, 0);
+  let s = T(x, y, 'What is counted', {fs: 13, w: 'bold'}), c = 0, k = 0, max = 0;
+  L1.forEach((ls) => { if (c < cols - 1 && k && k + ls.length / 2 > total / cols) { c++; k = 0; } ls.forEach((ln, i) => { s += T(x + c * (cw + 30) + (i ? 7 : 0), y + 17 + k * 13, ln, {fs: 10, c: C.mut}); k++; }); max = Math.max(max, k); });
+  return {s, h: 17 + max * 13};
+}
+const shotNote = (q) => `Shots, conversion and xG include penalties (${q.pen}) and empty-net shots (${q.empty}).`;
+const KNOWN = ['GOL', 'PROMASAJ', 'OBRANA', 'TEHNICKA', 'OSVOJENA_LOPTA'];
+// raw = all CSV rows before anything is dropped
+function dataNotes(outs, shots) {
+  const o = [], opp = outs.filter((x) => x.startsWith('PROTIVNIK')).length, odd = outs.filter((x) => !x.startsWith('PROTIVNIK') && !KNOWN.includes(x)).length;
+  if (opp) o.push(`${pl(opp, 'opponent shot', 'opponent shots')} logged with an old app version ${opp === 1 ? 'is' : 'are'} not used.`);
+  if (odd) o.push(`${pl(odd, 'row', 'rows')} with an unknown outcome not used.`);
+  const nn = shots.filter((s) => s.num === null).length; if (nn) o.push(`${pl(nn, 'shot', 'shots')} without a player number ${nn === 1 ? 'is' : 'are'} in the team numbers but not in the player tables.`);
+  const uz = shots.filter((s) => state.xg[s.zone] === undefined); if (uz.length) o.push(`${pl(uz.length, 'shot', 'shots')} with an unknown zone (${[...new Set(uz.map((s) => s.zone || '?'))].join(', ')}) counted at 0.5 xG.`);
+  const late = shots.filter((s) => s.min > 60).length; if (late) o.push(`${pl(late, 'shot', 'shots')} after minute 60 counted in the last 10-minute period.`);
+  return o;
+}
+const SAVE_NOTE = 'Save rate = saves ÷ (saves + goals conceded in the final score). Opponent shots that missed or were blocked are not counted.';
+
 /* ---------- pages ---------- */
 function page1(P, Mo) {
   let s = svgOpen() + header(P, Mo, 'Summary', 'Key numbers, games and findings', 1); const G = Math.max(1, P.gp);
@@ -333,29 +379,41 @@ function page1(P, Mo) {
   F.forEach(([b, t], i) => { const c = i < half ? 0 : 1; const x = M + c * (colW + 30); let cy = yy[c];
     s += `<circle cx="${x + 4}" cy="${cy - 4}" r="3" fill="${C.goal}"/>` + T(x + 14, cy, b, {fs: 12, w: 'bold'}); cy += 16;
     wrap(t, colW - 20, 11.5).forEach((ln) => { s += T(x + 14, cy, ln, {fs: 11.5, c: '#333c48'}); cy += 15; }); yy[c] = cy + 8; });
+  const nb = notesBlock(countNotes(P, Mo), M, 0, W - 2 * M, 2), top = H - 26 - nb.h; P.notesOn1 = Math.max(...yy) + 4 < top - 12;
+  s += P.notesOn1 ? notesBlock(countNotes(P, Mo), M, top, W - 2 * M, 2).s : sub(M, H - 16, 'What is counted in these numbers: see page 3.', 9);
   return s + '</svg>';
+}
+function countNotes(P, Mo) {
+  const N = Mo.games.length, n = ['Games = games where the player has at least one logged shot, assist on a goal, turnover, save or steal. A game played without any of these is not counted, so it does not lower the per-game numbers.'];
+  if (P.sh) n.push(shotNote(P.q), 'Share of the team: only the games counted for this player.', 'Strongest and weakest zone: only zones where the player has at least 3 shots.');
+  n.push('Assists count only when the shot was a goal.');
+  const ns = N - new Set(Mo.all.filter((e) => e.out === 'OSVOJENA_LOPTA').map((e) => e.game)).size; if (ns) n.push(`${ns} of ${pl(N, 'loaded game', 'loaded games')} ${ns === 1 ? 'has' : 'have'} no steals logged. Older app versions could not log them.`);
+  if (P.sv.length) n.push('Saves only: goals conceded are not logged per goalkeeper, so there is no save rate.');
+  return n.concat(dataNotes([], P.ps));
 }
 function page2(P, Mo) {
   let s = svgOpen() + header(P, Mo, 'Shots', 'Where they were taken and where they went', 2);
-  s += T(M, 112, `Shot map · ${P.goals}/${P.sh} scored` + (P.noLoc ? ` · ${P.noLoc} without location` : ''), {fs: 14, w: 'bold'});
+  s += T(M, 100, `Shot map · ${P.goals}/${P.sh} scored`, {fs: 14, w: 'bold'}) + sub(M, 115, P.q.map);
   s += court(P.ps, M, 122, 560);
   const ly = 122 + 14.5 * 28;
   s += `<circle cx="${M + 6}" cy="${ly + 16}" r="6" fill="${C.goal}"/>` + T(M + 18, ly + 20, 'Goal', {fs: 11, c: C.mut}) + `<circle cx="${M + 76}" cy="${ly + 16}" r="6" fill="#fff" stroke="${C.miss}" stroke-width="2"/>` + T(M + 88, ly + 20, 'Miss / saved', {fs: 11, c: C.mut})
     + `<circle cx="${M + 186}" cy="${ly + 16}" r="9" fill="none" stroke="#8a929c" stroke-dasharray="2 2"/>` + T(M + 200, ly + 20, 'Over a block', {fs: 11, c: C.mut});
-  const gx = 650; s += T(gx, 112, 'Where shots went in the goal (seen from the shooter)', {fs: 14, w: 'bold'});
+  const gx = 650; s += T(gx, 100, 'Where shots went in the goal (seen from the shooter)', {fs: 14, w: 'bold'}) + sub(gx, 115, P.q.goal);
   s += goalGrid(P.targets, gx, 126, 140, 70);
-  const zy = 410; s += T(gx, zy, 'Conversion by zone vs team', {fs: 14, w: 'bold'}) + T(gx + 210, zy, 'bar = player, grey tick = team', {fs: 10, c: C.mut});
+  const zy = 410; s += T(gx, zy - 10, 'Conversion by zone vs team', {fs: 14, w: 'bold'}) + sub(gx, zy + 5, P.q.all + ' Team = all loaded games, incl. this player.') + T(gx + 210, zy - 10, 'bar = player, grey tick = team', {fs: 10, c: C.mut});
   const zx = gx + 150, zw = 170;
   P.zones.forEach((z, i) => { const y = zy + 14 + i * 28; s += T(gx, y + 15, `${z.z} · ${ZONE_NAMES[z.z] || z.z}`, {fs: 11}) + R(zx, y + 3, zw, 16, '#eef1f5', 'rx="3"') + R(zx, y + 3, zw * z.g / z.n, 16, C.goal, 'rx="3"')
     + (z.tn ? L(zx + zw * z.tg / z.tn, y, zx + zw * z.tg / z.tn, y + 22, '#555', 3) : '') + T(zx + zw + 8, y + 15, `${z.g}/${z.n} · ${pct(z.g, z.n)}% (team ${pct(z.tg, z.tn)}%)`, {fs: 10.5, c: C.mut}); });
-  const dy = Math.max(zy + 30 + P.zones.length * 28, 640); s += T(gx, dy, 'By distance from goal', {fs: 14, w: 'bold'});
-  P.dist.forEach((d, i) => { const y = dy + 10 + i * 24; s += T(gx, y + 13, d.l, {fs: 11}) + R(zx, y + 2, zw, 14, '#eef1f5', 'rx="3"') + R(zx, y + 2, d.n ? zw * d.g / d.n : 0, 14, C.goal, 'rx="3"') + T(zx + zw + 8, y + 13, d.n ? `${pct(d.g, d.n)}% · ${d.g}/${d.n}` : 'no shots', {fs: 10.5, c: C.mut}); });
+  const dy = Math.max(zy + 30 + P.zones.length * 28, 640); s += T(gx, dy - 5, 'By distance from goal', {fs: 14, w: 'bold'}) + sub(gx, dy + 9, P.q.dist);
+  P.dist.forEach((d, i) => { const y = dy + 15 + i * 24; s += T(gx, y + 13, d.l, {fs: 11}) + R(zx, y + 2, zw, 14, '#eef1f5', 'rx="3"') + R(zx, y + 2, d.n ? zw * d.g / d.n : 0, 14, C.goal, 'rx="3"') + T(zx + zw + 8, y + 13, d.n ? `${pct(d.g, d.n)}% · ${d.g}/${d.n}` : 'no shots', {fs: 10.5, c: C.mut}); });
+  s += T(M, dy - 5, 'By shot angle', {fs: 14, w: 'bold'}) + sub(M, dy + 9, P.q.angle);
+  P.angle.forEach((d, i) => { const y = dy + 15 + i * 24; s += T(M, y + 13, d.l, {fs: 11}) + R(M + 150, y + 2, zw, 14, '#eef1f5', 'rx="3"') + R(M + 150, y + 2, d.n ? zw * d.g / d.n : 0, 14, C.goal, 'rx="3"') + T(M + 150 + zw + 8, y + 13, d.n ? `${pct(d.g, d.n)}% · ${d.g}/${d.n}` : 'no shots', {fs: 10.5, c: C.mut}); });
   return s + '</svg>';
 }
 function page3(P, Mo) {
   let s = svgOpen() + header(P, Mo, 'Trend and connections', 'Game by game, assists and turnovers', 3);
   const per = P.per; const G = per.length; const gx0 = M + 30, gw = W - 2 * M - 40, gh = 220, gy = 132;
-  s += T(M, 112, 'Shots (light), goals (dark) and xG (line) per game', {fs: 14, w: 'bold'});
+  s += T(M, 100, 'Shots (light), goals (dark) and xG (line) per game', {fs: 14, w: 'bold'}) + sub(M, 115, (P.sh ? P.q.all + ' ' : '') + 'All loaded games are shown; an empty column means no shots logged for this player.');
   const mx = Math.max(4, ...per.map((p) => Math.max(p.sh, p.xg))) * 1.15; const Yg = (v) => gy + gh - gh * v / mx; const bw = gw / Math.max(1, G);
   const step = mx > 20 ? 5 : mx > 8 ? 2 : 1;
   for (let t = 0; t <= mx; t += step) s += L(gx0, Yg(t), gx0 + gw, Yg(t), '#eceff3') + T(gx0 - 6, Yg(t) + 4, t, {fs: 10, c: C.mut, a: 'end'});
@@ -367,7 +425,7 @@ function page3(P, Mo) {
   s += `<polyline points="${pts}" fill="none" stroke="${C.xg}" stroke-width="2.5"/>` + per.map((p, i) => `<circle cx="${gx0 + i * bw + bw / 2}" cy="${Yg(p.xg)}" r="3.5" fill="${C.xg}"/>`).join('');
   const by = 430, bw2 = 240, cx1 = M, cx2 = M + 360, cx3 = M + 720;
   const list = (x, title, items, col) => { let o = T(x, by, title, {fs: 14, w: 'bold'}); if (!items.length) return o + T(x, by + 26, 'None logged', {fs: 11.5, c: C.mut});
-    const mv = Math.max(...items.map((i) => i.v)); items.slice(0, 8).forEach((it, i) => { const y = by + 14 + i * 26; o += T(x, y + 14, it.who, {fs: 11.5}) + R(x + 130, y + 3, (bw2 - 30) * it.v / mv, 15, col, 'rx="2"') + T(x + 136 + (bw2 - 30) * it.v / mv, y + 15, it.v, {fs: 11, c: C.mut}); }); return o; };
+    const mv = Math.max(...items.map((i) => i.v)); if (items.length > 8) o += sub(x, by + 14 + 8 * 26 + 12, `First 8 of ${items.length} players shown.`); items.slice(0, 8).forEach((it, i) => { const y = by + 14 + i * 26; o += T(x, y + 14, it.who, {fs: 11.5}) + R(x + 130, y + 3, (bw2 - 30) * it.v / mv, 15, col, 'rx="2"') + T(x + 136 + (bw2 - 30) * it.v / mv, y + 15, it.v, {fs: 11, c: C.mut}); }); return o; };
   s += list(cx1, `Assisted by (${P.recv.length} of ${P.goals} goals)`, P.from, '#7fa5ea');
   s += list(cx2, `Assists given (${P.astG.length})`, P.to, C.goal);
   s += T(cx3, by, `Turnovers per game (${P.tos.length})`, {fs: 14, w: 'bold'});
@@ -375,6 +433,7 @@ function page3(P, Mo) {
   per.forEach((p, i) => { const x = cx3 + i * tb, h = 140 * p.to / mt; s += R(x + tb * 0.2, by + 170 - h, tb * 0.6, h, C.miss, 'rx="2"') + T(x + tb / 2, by + 165 - h, p.to, {fs: 10.5, a: 'middle', c: C.miss})
     + T(x + tb / 2, by + 186, G > 6 ? fmtDate(p.g.date, true).split(' ')[0] : (p.g.opp || '—').slice(0, 9), {fs: 9.5, a: 'middle', c: C.mut}); });
   s += L(cx3, by + 170, W - M, by + 170, '#9aa3ad');
+  if (!P.notesOn1) s += notesBlock(countNotes(P, Mo), M, 684, W - 2 * M, 2).s;
   const xs = Object.entries(state.xg).map(([k, v]) => `${k} ${v}`).join(' · ');
   s += T(M, H - 16, `xG per zone: ${xs}, minus ${state.blkAdj} per blocker.`, {fs: 9, c: C.mut});
   return s + '</svg>';

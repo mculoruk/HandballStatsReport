@@ -162,9 +162,13 @@ function resolveP(team, date, n) {
   return c.sort((a, b) => spec(b) - spec(a))[0] || null;
 }
 function resetReg() { REG.clear(); ROSTER.unknown.clear(); }
-function playerKey(team, date, n, where) {
+// pid = player_id from the CSV (Igrac_ID / Asistent_ID). It wins over the shirt number; older CSVs without it use the number.
+function playerKey(team, date, n, where, pid) {
   if (n === null || n === undefined) return null;
-  const r = resolveP(team, date, n); const key = r ? 'p:' + r.id : 'n:' + n;
+  pid = String(pid || '').trim();
+  let r = pid ? ROSTER.rows.find((x) => x.id === pid) || null : resolveP(team, date, n);
+  if (pid && !r) { const byNum = resolveP(team, date, n); if (byNum && /^(num|name):/.test(byNum.id)) r = byNum; }  // simple "number;name" roster has no IDs
+  const key = r ? 'p:' + r.id : pid ? 'p:' + pid : 'n:' + n;
   let e = REG.get(key); if (!e) { e = {name: r ? r.name : '', shirts: new Set()}; REG.set(key, e); }
   e.shirts.add(n);
   if (!r && ROSTER.rows.length) { const k = `${n}|${where}`; if (!ROSTER.unknown.has(k)) ROSTER.unknown.set(k, {n, where}); }
@@ -198,11 +202,11 @@ const f1 = (v) => (Math.round(v * 10) / 10).toFixed(1);
 function analyse(g) {
   const gTeam = colVal(g.rows, ['Tim', 'Team', 'Ekipa']) || $('team').value;
   const gDate = parseDate(colVal(g.rows, ['Datum', 'Date'])) || g.date;
-  const key = (n) => playerKey(gTeam, gDate, n, `${g.opp || '?'} ${fmtDate(gDate, true)}`);
+  const key = (n, pid) => playerKey(gTeam, gDate, n, `${g.opp || '?'} ${fmtDate(gDate, true)}`, pid);
   const ev = g.rows.map((r) => ({
     half: num(r.Poluvrijeme) || 1, clock: r.Vrijeme || '',
     min: num(r.Minuta) ?? (num(r.Sekunde) !== null ? Math.floor(num(r.Sekunde) / 60) + 1 : 1),
-    num: key(num(r.Igrac)), shirt: num(r.Igrac), ast: key(num(r.Asistent)), out: (r.Ishod || '').toUpperCase(), blk: num(r.Blok) || 0,
+    num: key(num(r.Igrac), r.Igrac_ID), shirt: num(r.Igrac), ast: key(num(r.Asistent), r.Asistent_ID), out: (r.Ishod || '').toUpperCase(), blk: num(r.Blok) || 0,
     zone: (r.Zona || '').toLowerCase(), x: num(r.X_m), y: num(r.Y_m), tgt: (r.Gol_pozicija || '').toUpperCase(),
   })).filter((e) => !e.out.startsWith('PROTIVNIK'));  // opponent events from old app versions are ignored
   const shots = ev.filter((e) => e.out === 'GOL' || e.out === 'PROMASAJ').map((e) => {
@@ -240,8 +244,10 @@ function aggregate() {
     .sort((a, b) => b.g - a.g || b.sh - a.sh || shirtOf(a.n) - shirtOf(b.n));
   A.gks = [...new Set(saves.map((s) => s.num))].filter((n) => n !== null).map((n) => { const s = saves.filter((x) => x.num === n); return {n, who: name(n), gp: new Set(s.map((x) => x.game)).size, sv: s.length}; }).sort((a, b) => b.sv - a.sv);
   const tg = {}; shots.forEach((s) => { const k = s.tgt || '?'; tg[k] = tg[k] || {n: 0, g: 0}; tg[k].n++; tg[k].g += s.g; }); A.targets = tg;
-  const bins = [[0, 7, 'up to 7 m'], [7, 9, '7–9 m'], [9, 10.5, '9–10.5 m'], [10.5, 99, 'over 10.5 m']];
+  const bins = [[-1, 7, 'up to 7 m'], [7, 9, '7–9 m'], [9, 10.5, '9–10.5 m'], [10.5, 99, 'over 10.5 m']];
   A.dist = bins.map(([a, b, l]) => { const s = shots.filter((x) => x.x !== null && x.y !== null && Math.hypot(x.x - 10, x.y) > a && Math.hypot(x.x - 10, x.y) <= b); return {l, n: s.length, g: sum(s, (x) => x.g)}; });
+  A.angle = angleBins(shots);
+  A.q = scopes(shots);
   A.noLoc = shots.filter((s) => s.x === null || s.y === null).length;
   return A;
 }
@@ -268,6 +274,10 @@ function findings(A) {
   if (A.scoredGames) F.push(['Goalkeeping', `${A.savesScored} saves against ${A.conceded} goals conceded in games with a score: about ${pct(A.savesScored, A.savesScored + A.conceded)}% saved.`]);
   return F.slice(0, 9);
 }
+
+// Shot angle from the centre line, in degrees: 0 = straight in front of the goal, 90 = on the goal line (same as Kut_st in the CSV). Penalties are left out: they are always 0.
+const ANGLES = [[0, 25, '0–25°'], [25, 45, '25–45°'], [45, 75, '45–75°'], [75, 91, 'over 75°']];
+const angleBins = (list) => ANGLES.map(([a, b, l]) => { const s = list.filter((x) => { if (x.x === null || x.y === null || x.zone === '7p') return false; const d = Math.atan2(Math.abs(x.x - 10), Math.max(x.y, 0.0001)) * 180 / Math.PI; return d >= a && d < b; }); return {l, n: s.length, g: s.reduce((t, x) => t + x.g, 0)}; });
 
 /* ---------- svg helpers ---------- */
 const T = (x, y, txt, o = {}) => `<text x="${x}" y="${y}" font-size="${o.fs || 12}" fill="${o.c || C.ink}"${o.a ? ` text-anchor="${o.a}"` : ''}${o.w ? ` font-weight="${o.w}"` : ''}>${esc(txt)}</text>`;
@@ -307,12 +317,48 @@ function court(shots, x0, y0, wpx) {
   return o;
 }
 
+/* ---------- what is counted: every chart says which shots it uses and which it leaves out ---------- */
+const pl = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+function scopes(shots) {
+  const n = shots.length, isPen = (s) => s.zone === '7p', noPos = shots.filter((s) => s.x === null || s.y === null), pen = shots.filter(isPen).length;
+  const penPos = pen - noPos.filter(isPen).length, off = shots.filter((s) => s.tgt === 'OUT').length, cell = shots.filter((s) => /^[TMB][LCR]$/.test(s.tgt)).length;
+  const line = (k, incl, out) => `${k === n ? `All ${n} shots` : `${k} of ${n} shots`}${incl ? `, incl. ${pl(incl, 'penalty', 'penalties')}` : ''}.${out.length ? ` Left out: ${out.join(', ')}.` : ''}`;
+  const np = noPos.length ? [noPos.every((s) => s.zone === '3g') ? pl(noPos.length, 'empty-net shot (no position)', 'empty-net shots (no position)') : `${noPos.length} without a position`] : [];
+  const far = shots.filter((s) => s.y !== null && s.y > 12.2).length;
+  const cellPen = shots.filter((s) => isPen(s) && /^[TMB][LCR]$/.test(s.tgt)).length;
+  return {
+    map: line(n - noPos.length, penPos, np) + (far ? ` ${pl(far, 'shot', 'shots')} from over 12 m drawn at the edge.` : ''),
+    dist: line(n - noPos.length, penPos, np), angle: '0° = straight in front. ' + line(n - noPos.length - penPos, 0, (penPos ? [pl(penPos, 'penalty', 'penalties')] : []).concat(np)),
+    goal: line(cell, cellPen, [...(off ? [`${off} off target`] : []), ...(n - cell - off ? [`${n - cell - off} without a goal cell`] : [])]),
+    all: line(n, pen, []), pen, empty: shots.filter((s) => s.zone === '3g').length };
+}
+const sub = (x, y, txt, fs = 10) => T(x, y, txt, {fs, c: C.mut});
+function notesBlock(notes, x, y, w, cols = 1) {
+  const cw = (w - (cols - 1) * 30) / cols, L1 = notes.map((n) => wrap('• ' + n, cw, 10)), total = L1.reduce((a, l) => a + l.length, 0);
+  let s = T(x, y, 'What is counted', {fs: 13, w: 'bold'}), c = 0, k = 0, max = 0;
+  L1.forEach((ls) => { if (c < cols - 1 && k && k + ls.length / 2 > total / cols) { c++; k = 0; } ls.forEach((ln, i) => { s += T(x + c * (cw + 30) + (i ? 7 : 0), y + 17 + k * 13, ln, {fs: 10, c: C.mut}); k++; }); max = Math.max(max, k); });
+  return {s, h: 17 + max * 13};
+}
+const shotNote = (q) => `Shots, conversion and xG include penalties (${q.pen}) and empty-net shots (${q.empty}).`;
+const KNOWN = ['GOL', 'PROMASAJ', 'OBRANA', 'TEHNICKA', 'OSVOJENA_LOPTA'];
+// raw = all CSV rows before anything is dropped
+function dataNotes(outs, shots) {
+  const o = [], opp = outs.filter((x) => x.startsWith('PROTIVNIK')).length, odd = outs.filter((x) => !x.startsWith('PROTIVNIK') && !KNOWN.includes(x)).length;
+  if (opp) o.push(`${pl(opp, 'opponent shot', 'opponent shots')} logged with an old app version ${opp === 1 ? 'is' : 'are'} not used.`);
+  if (odd) o.push(`${pl(odd, 'row', 'rows')} with an unknown outcome not used.`);
+  const nn = shots.filter((s) => s.num === null).length; if (nn) o.push(`${pl(nn, 'shot', 'shots')} without a player number ${nn === 1 ? 'is' : 'are'} in the team numbers but not in the player tables.`);
+  const uz = shots.filter((s) => state.xg[s.zone] === undefined); if (uz.length) o.push(`${pl(uz.length, 'shot', 'shots')} with an unknown zone (${[...new Set(uz.map((s) => s.zone || '?'))].join(', ')}) counted at 0.5 xG.`);
+  const late = shots.filter((s) => s.min > 60).length; if (late) o.push(`${pl(late, 'shot', 'shots')} after minute 60 counted in the last 10-minute period.`);
+  return o;
+}
+const SAVE_NOTE = 'Save rate = saves ÷ (saves + goals conceded in the final score). Opponent shots that missed or were blocked are not counted.';
+
 /* ---------- pages ---------- */
 function page1(A) {
   let s = svgOpen() + header(A, 'Summary', 'Results, key numbers and findings', 1); const G = A.G;
   const tiles = [['Games', G, A.w + A.d + A.l ? `${A.w}W ${A.d}D ${A.l}L` : 'no scores entered'], ['Goals per game', f1(A.goals / G), `${A.goals} logged in total`], ['Shots per game', f1(A.n / G), `${A.n} in total`],
     ['Conversion', pct(A.goals, A.n) + '%', 'goals ÷ shots'], ['xG per game', f1(A.xg / G), `${f1(A.xg)} in total`], ['Goals − xG', sgn(A.gx), `${sgn(A.gx / G)} per game`],
-    ['Turnovers per game', f1(A.tos.length / G), `${A.tos.length} in total`], ['Steals', A.steals.length, `logged in ${A.games.filter((x) => x.steals.length).length} of ${G} games`], ['Save rate', A.scoredGames ? pct(A.savesScored, A.savesScored + A.conceded) + '%' : '—', A.scoredGames ? `${A.saves.length} saves in total` : 'needs scores']];
+    ['Turnovers per game', f1(A.tos.length / G), `${A.tos.length} in total`], ['Steals', A.steals.length, `logged in ${A.games.filter((x) => x.steals.length).length} of ${G} games`], ['Save rate', A.scoredGames ? pct(A.savesScored, A.savesScored + A.conceded) + '%' : '—', A.scoredGames ? `from ${A.scoredGames} of ${G} games` : 'needs scores']];
   const tw = (W - 2 * M - (tiles.length - 1) * 10) / tiles.length;
   tiles.forEach(([k, v, d], i) => { const x = M + i * (tw + 10), y = 98; s += R(x, y, tw, 86, C.soft, 'rx="6"') + T(x + 10, y + 20, k, {fs: 10.5, c: C.mut}) + T(x + 10, y + 54, v, {fs: 27, w: 'bold', c: k === 'Goals − xG' ? (A.gx >= 0 ? C.ok : C.miss) : C.ink}) + T(x + 10, y + 74, d, {fs: 9.5, c: C.mut}); });
   s += T(M, 214, 'Games', {fs: 15, w: 'bold'});
@@ -324,8 +370,18 @@ function page1(A) {
   F.forEach(([b, t], i) => { const c = i < half ? 0 : 1; const x = M + c * (colW + 30); let cy = yy[c];
     s += `<circle cx="${x + 4}" cy="${cy - 4}" r="3" fill="${C.goal}"/>` + T(x + 14, cy, b, {fs: 12, w: 'bold'}); cy += 16;
     wrap(t, colW - 20, 11.5).forEach((ln) => { s += T(x + 14, cy, ln, {fs: 11.5, c: '#333c48'}); cy += 15; }); yy[c] = cy + 8; });
-  if (A.scoredGames) s += T(M, H - 16, 'Save rate uses goals conceded from the entered scores.', {fs: 9, c: C.mut});
+  const nb = notesBlock(countNotes(A), M, 0, W - 2 * M, 2), top = H - 26 - nb.h; A.notesOn1 = Math.max(...yy) + 4 < top - 12;
+  s += A.notesOn1 ? notesBlock(countNotes(A), M, top, W - 2 * M, 2).s : sub(M, H - 16, 'What is counted in these numbers: see page 2.', 9);
   return s + '</svg>';
+}
+function countNotes(A) {
+  const G = A.G, sc = A.games.filter((x) => x.us !== null && x.them !== null).length, n = [shotNote(A.q), 'Assists count only when the shot was a goal.'];
+  if (sc < G) n.push(sc ? `Won/drawn/lost${A.scoredGames ? ', average score and save rate' : ''}: only the ${sc} of ${G} games with a final score. All other numbers use all ${G} games.` : 'No results or save rate, because no final scores are entered.');
+  if (A.scoredGames) n.push(SAVE_NOTE);
+  const diff = A.games.filter((x) => x.us !== null && x.us !== x.goals); if (diff.length) n.push(`Goals are the ones logged in the app. The final score is different in ${pl(diff.length, 'game', 'games')} (${diff.slice(0, 3).map((x) => x.g.opp || '—').join(', ')}${diff.length > 3 ? ' …' : ''}).`);
+  const ns = G - A.games.filter((x) => x.steals.length).length; if (ns) n.push(`${pl(ns, 'game has', 'games have')} no steals logged. Older app versions could not log them.`);
+  n.push('Best and weakest zone: only zones with at least 8 shots.');
+  return n.concat(dataNotes(A.games.flatMap((x) => x.g.rows.map((r) => (r.Ishod || '').toUpperCase())), A.shots));
 }
 function page2(A) {
   let s = svgOpen() + header(A, 'Game by game', 'Goals vs xG, conversion, turnovers and steals per game', 2);
@@ -355,40 +411,44 @@ function page2(A) {
       + T(cx, cy0 + ch + 28, G > 10 ? fmtDate(x.g.date, true) : (x.g.opp || '—'), {fs: G > 10 ? 9 : 10, a: 'middle', c: C.ink}); });
   const lx = tx0 + cw - 185;
   s += L(tx0, cy0 + 10 + ch, tx0 + cw, cy0 + 10 + ch, '#9aa3ad') + R(lx, cy0 - 22, 10, 10, C.miss) + T(lx + 14, cy0 - 13, 'Turnovers', {fs: 10, c: C.mut}) + R(lx + 73, cy0 - 22, 10, 10, '#5b6878') + T(lx + 87, cy0 - 13, 'GK saves', {fs: 10, c: C.mut}) + R(lx + 141, cy0 - 22, 10, 10, C.steal) + T(lx + 155, cy0 - 13, 'Steals', {fs: 10, c: C.mut});
+  if (!A.notesOn1) s += notesBlock(countNotes(A), M, 694, W - 2 * M, 2).s;
   return s + '</svg>';
 }
 function page3(A) {
   let s = svgOpen() + header(A, 'Shots', 'All games together', 3);
-  s += T(M, 112, `Shot map · ${A.goals}/${A.n} scored` + (A.noLoc ? ` · ${A.noLoc} without location` : ''), {fs: 14, w: 'bold'});
+  s += T(M, 100, `Shot map · ${A.goals}/${A.n} scored`, {fs: 14, w: 'bold'}) + sub(M, 115, A.q.map);
   s += court(A.shots, M, 122, 600);
   const ly = 122 + 14.5 * 30;
   s += `<circle cx="${M + 6}" cy="${ly + 18}" r="5" fill="${C.goal}" fill-opacity="0.75"/>` + T(M + 18, ly + 22, 'Goal', {fs: 11, c: C.mut}) + `<circle cx="${M + 76}" cy="${ly + 18}" r="5" fill="none" stroke="${C.miss}" stroke-width="1.6"/>` + T(M + 88, ly + 22, 'Miss / saved', {fs: 11, c: C.mut});
   const gx = 700, gy = 130, cw = 128, ch = 92;
-  s += T(gx, 112, 'Where shots went in the goal (seen from the shooter)', {fs: 14, w: 'bold'});
+  s += T(gx, 100, 'Where shots went in the goal (seen from the shooter)', {fs: 14, w: 'bold'}) + sub(gx, 115, A.q.goal, 9.5);
   const inGoal = Object.entries(A.targets).filter(([k]) => /^[TMB][LCR]$/.test(k)); const mx = Math.max(1, ...inGoal.map(([, v]) => v.n));
   ['T', 'M', 'B'].forEach((r, i) => ['L', 'C', 'R'].forEach((c, j) => { const v = A.targets[r + c]; const x = gx + 8 + j * cw, y = gy + 8 + i * ch;
     s += R(x + 2, y + 2, cw - 4, ch - 4, v ? C.goal : '#f4f6f9', `rx="4" fill-opacity="${v ? (0.12 + 0.55 * v.n / mx).toFixed(2) : 1}"`);
     s += T(x + cw / 2, y + 44, v ? pct(v.g, v.n) + '%' : '—', {fs: 22, a: 'middle', w: 'bold'}) + T(x + cw / 2, y + 66, v ? `${v.g}/${v.n} scored` : 'no shots', {fs: 11, a: 'middle', c: C.mut}); }));
   s += `<path d="M${gx},${gy + 8 + 3 * ch} V${gy} H${gx + 16 + 3 * cw} V${gy + 8 + 3 * ch}" fill="none" stroke="#555" stroke-width="7"/>`;
   const out = A.targets.OUT; s += T(gx + 8 + 1.5 * cw, gy + 3 * ch + 34, `Off target: ${out ? out.n : 0} shots`, {fs: 12, a: 'middle', c: C.mut});
-  const dy = 470; s += T(gx, dy, 'Conversion by distance from goal', {fs: 14, w: 'bold'}); const bw = 250;
+  const dy = 470; s += T(gx, dy - 5, 'Conversion by distance from goal', {fs: 14, w: 'bold'}) + sub(gx, dy + 10, A.q.dist, 9.5); const bw = 205;
   A.dist.forEach((d, i) => { const y = dy + 18 + i * 34; s += T(gx, y + 15, d.l, {fs: 11.5}) + R(gx + 100, y + 3, bw, 16, '#eef1f5', 'rx="3"') + R(gx + 100, y + 3, d.n ? bw * d.g / d.n : 0, 16, C.goal, 'rx="3"')
     + T(gx + 100 + bw + 8, y + 15, d.n ? `${pct(d.g, d.n)}% · ${d.g}/${d.n}` : 'no shots', {fs: 11, c: C.mut}); });
+  const ay = 628; s += T(M, ay - 8, 'Conversion by shot angle', {fs: 14, w: 'bold'}) + sub(M, ay + 7, A.q.angle);
+  A.angle.forEach((d, i) => { const y = ay + 12 + i * 28; s += T(M, y + 15, d.l, {fs: 11.5}) + R(M + 100, y + 3, 300, 16, '#eef1f5', 'rx="3"') + R(M + 100, y + 3, d.n ? 300 * d.g / d.n : 0, 16, C.goal, 'rx="3"')
+    + T(M + 100 + 300 + 8, y + 15, d.n ? `${pct(d.g, d.n)}% · ${d.g}/${d.n}` : 'no shots', {fs: 11, c: C.mut}); });
   return s + '</svg>';
 }
 function page4(A) {
   let s = svgOpen() + header(A, 'Zones, flow and players', 'All games together', 4);
-  s += T(M, 112, 'Conversion by shot zone', {fs: 14, w: 'bold'}) + T(M + 230, 112, 'bar = scored %, orange tick = xG per shot', {fs: 10, c: C.mut});
+  s += T(M, 100, 'Conversion by shot zone', {fs: 14, w: 'bold'}) + sub(M, 115, A.q.all) + T(M + 185, 100, 'bar = scored %, orange tick = xG per shot', {fs: 10, c: C.mut});
   const zx = M + 150, zw = 230; const zr = Math.min(30, 220 / Math.max(1, A.zones.length));
   A.zones.forEach((z, i) => { const y = 126 + i * zr; s += T(M, y + 15, `${z.z} · ${ZONE_NAMES[z.z] || z.z}`, {fs: 11.5}) + R(zx, y + 3, zw, 16, '#eef1f5', 'rx="3"') + R(zx, y + 3, zw * z.g / z.n, 16, C.goal, 'rx="3"')
     + L(zx + zw * z.xg / z.n, y, zx + zw * z.xg / z.n, y + 22, C.xg, 3) + T(zx + zw + 10, y + 15, `${z.g}/${z.n} · ${pct(z.g, z.n)}% · xG ${f1(z.xg)}`, {fs: 11, c: C.mut}); });
-  const fx = 660, fw = W - M - fx, fh = 150, fy = 138;
-  s += T(fx, 112, 'Game flow by 10 minutes, all games', {fs: 14, w: 'bold'});
+  const fx = 660, fw = W - M - fx, fh = 138, fy = 150;
+  s += T(fx, 100, 'Game flow by 10 minutes, all games', {fs: 14, w: 'bold'}) + sub(fx, 115, A.q.all + ' Bar = scored %, TO = turnovers.');
   const bw = fw / 6; s += L(fx, fy + fh, fx + fw, fy + fh, '#9aa3ad') + L(fx + 3 * bw, fy - 6, fx + 3 * bw, fy + fh + 36, '#c3c9d1', 1, 'stroke-dasharray="4 4"');
   A.blocks.forEach((b) => { const x = fx + b.b * bw, v = b.n ? b.g / b.n : 0, h = fh * v; s += R(x + 8, fy + fh - h, bw - 16, h, C.goal, 'rx="2"')
     + T(x + bw / 2, fy + fh - h - 18, b.n ? pct(b.g, b.n) + '%' : '—', {fs: 11.5, a: 'middle', w: 'bold'}) + T(x + bw / 2, fy + fh - h - 5, `${b.g}/${b.n}`, {fs: 10, a: 'middle', c: C.mut})
     + T(x + bw / 2, fy + fh + 15, `${b.b * 10 + 1}–${b.b * 10 + 10}′`, {fs: 10.5, a: 'middle', c: C.mut}) + T(x + bw / 2, fy + fh + 30, `${b.to} TO`, {fs: 10.5, a: 'middle', c: C.mut}); });
-  const ty = 380; s += T(M, ty, 'Players, all games', {fs: 14, w: 'bold'});
+  const ty = 380; s += T(M, ty, 'Players, all games', {fs: 14, w: 'bold'}) + sub(M + 142, ty, 'Players with a shot, assist, turnover or steal. Penalties included. Saves are under Goalkeepers.');
   const rows = A.players; const rh = Math.max(14, Math.min(21, Math.floor(350 / (rows.length + 1))));
   s += table(M, ty + 8, [{t: 'Player', w: 160, al: 'l'}, {t: 'Games', w: 54}, {t: 'Shots', w: 54}, {t: 'Goals', w: 54, b: true}, {t: 'Per game', w: 66}, {t: 'Conv.', w: 56}, {t: 'xG', w: 54}, {t: 'Goals − xG', w: 80}, {t: 'Assists', w: 60}, {t: 'TO', w: 44}, {t: 'Steals', w: 52}],
     rows.map((p) => { const d = p.g - p.xg; return [p.who, p.gp, p.sh, p.g, f1(p.g / Math.max(1, p.gp)), p.sh ? pct(p.g, p.sh) + '%' : '—', f1(p.xg), p.sh ? {t: sgn(d), c: d >= 1 ? C.ok : d <= -2 ? C.miss : C.ink} : '—', p.ast, p.to, p.st]; }), rh, rh < 18 ? 10 : 11.5);
