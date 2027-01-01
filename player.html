@@ -57,11 +57,15 @@ textarea{min-height:150px;font-size:14px;font-family:Arial,Helvetica,sans-serif}
 .warn{background:light-dark(#fff3e6,#3a2a14);border:1px solid #e0a050;color:var(--ink);border-radius:8px;padding:10px 12px;margin-top:12px;font-size:14px}
 .empty{margin-top:22px;border:2px dashed var(--line);border-radius:10px;padding:48px 20px;text-align:center;display:flex;flex-direction:column;gap:6px;color:var(--mut)}.empty b{color:var(--ink);font-size:18px}
 @media(max-width:760px){.bar{grid-template-columns:minmax(0,1fr)}}
+.lang{display:flex;border:1px solid var(--line);border-radius:20px;overflow:hidden;background:var(--panel)}
+.lang button{background:transparent;color:var(--ink);border-radius:0;padding:8px 14px;min-height:38px;font-size:14px}
+.lang button[aria-pressed=true]{background:var(--acc);color:#fff}
+.lang button:focus-visible{outline-offset:-3px}
 </style>
 </head>
 <body>
 <div class="wrap">
-  <nav class="nav" aria-label="Pages"><a href="index.html">Single game</a><a href="overview.html">Overview of several games</a><span aria-current="page">Player</span><a href="upute.pdf" target="_blank" rel="noopener" style="margin-left:auto">📖 Upute (HR)</a></nav>
+  <nav class="nav" aria-label="Pages"><a href="index.html">Single game</a><a href="overview.html">Overview of several games</a><span aria-current="page">Player</span><a id="guide" href="guide.pdf" target="_blank" rel="noopener" style="margin-left:auto">📖 User guide</a><div class="lang" role="group" aria-label="Language"><button type="button" data-lang="en" lang="en" aria-label="English">EN</button><button type="button" data-lang="hr" lang="hr" aria-label="Hrvatski">HR</button></div></nav>
   <h1>Player report</h1>
   <p class="sub">Uses the same games as the overview page. Pick a player to see their numbers across those games and export a three-page PDF.</p>
 
@@ -109,9 +113,101 @@ textarea{min-height:150px;font-size:14px;font-family:Arial,Helvetica,sans-serif}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script>
 {
+/* ---------- language: English / Croatian. The English text in the code is the key; HR holds the Croatian text. ---------- */
+let LANG = 'en'; try { if (localStorage.getItem('mrb-lang') === 'hr') LANG = 'hr'; } catch (e) {}
+const hrPl = (n, a, b, c) => { const t = Math.abs(+n) % 100, o = t % 10; return `${n} ${o === 1 && t !== 11 ? a : o >= 2 && o <= 4 && (t < 12 || t > 14) ? b : c}`; };
+const HR = {
+// zones and bins
+'Centre, from the line':'Sredina, do 8 m','Wing, wide angle':'Krilo, širi kut','9 m shot':'Sredina, 9 m','Penalty (7 m)':'Sedmerac','Wing, narrow angle':'Krilo, oštar kut','Empty net':'Prazan gol','9 m shot, wide':'Bočno, 9 m',
+'up to 7 m':'do 7 m','9–10.5 m':'9–10,5 m','over 10.5 m':'više od 10,5 m','over 75°':'više od 75°',
+// roster messages
+' and {0} more':' i još {0}','Not in the roster: {0}{1}. Add them to roster.csv or Settings.':'Nisu na popisu igrača: {0}{1}. Dodajte ih u roster.csv ili u Postavke.','this game':'ova utakmica',
+'Using roster.csv from the website ({0} rows). Edit that file in GitHub to change the roster; the box below is ignored.':'Koristi se roster.csv s weba (redaka: {0}). Popis mijenjate u toj datoteci na GitHubu; polje ispod se ne koristi.',
+'No roster.csv found next to this page, so the roster below is used (saved in this browser).':'Uz ovu stranicu nema datoteke roster.csv, pa se koristi popis ispod (spremljen u ovom pregledniku).',
+// findings
+'above':'iznad','below':'ispod','in line with':'u skladu s','Finishing':'Realizacija','Shot zones':'Zone šuta','Key players':'Ključni igrači','Halves':'Poluvremena','Game flow':'Tijek utakmice','Shots over a block':'Šutevi preko bloka','Steals':'Osvojene lopte','Goalkeeping':'Vratari','Results':'Rezultati','Best and worst finishing':'Najbolja i najslabija realizacija','Shot volume':'Broj šuteva','Turnovers':'Tehničke pogreške','Scoring':'Golovi i šutevi','Share of the team':'Udio u ekipi','Best game':'Najbolja utakmica','Favourite target':'Najčešći cilj','Assists':'Asistencije',
+'{0} goals from {1} shots ({2}%). The chances were worth {3} xG, so finishing was {4} chance quality ({5}).':(a)=>`${hrPl(a[0],'gol','gola','golova')} iz ${hrPl(a[1],'šuta','šuta','šuteva')} (${a[2]}%). Prilike su vrijedile ${a[3]} xG, pa je realizacija ${a[4]} ${a[4]==='u skladu s'?'kvalitetom':'kvalitete'} prilika (${a[5]}).`,
+'Best: {0} ({1}) {2}/{3}, {4} vs xG. Weakest: {5} ({6}) {7}/{8}, {9} vs xG.':'Najbolja: {0} ({1}) {2}/{3}, {4} prema xG. Najslabija: {5} ({6}) {7}/{8}, {9} prema xG.',
+'Top scorer {0} with {1}/{2}':'Najbolji strijelac: {0}, {1}/{2}','; most assists {0} ({1}).':'; najviše asistencija: {0} ({1}).',
+'1st half {0}/{1} shots, {2} turnovers. 2nd half {3}/{4} shots, {5} turnovers.':'1. poluvrijeme: {0}/{1}, tehničkih pogrešaka {2}. 2. poluvrijeme: {3}/{4}, tehničkih pogrešaka {5}.',
+'lowest conversion in minutes {0}–{1} ({2}/{3})':'najslabija realizacija od {0}. do {1}. minute ({2}/{3})','most turnovers in minutes {0}–{1} ({2})':'najviše tehničkih pogrešaka od {0}. do {1}. minute ({2})',
+'{0} shots went over a block, {1} scored.':'Šutevi preko bloka: {0}, golovi: {1}.',
+'{0} ball{1} won ({2} in the 1st half, {3} in the 2nd)':(a)=>`${hrPl(a[0],'osvojena lopta','osvojene lopte','osvojenih lopti')} (1. poluvrijeme ${a[2]}, 2. poluvrijeme ${a[3]})`,'; most by {0} ({1}).':'; najviše: {0} ({1}).',
+'{0} saves':(a)=>hrPl(a[0],'obrana','obrane','obrana'),' against {0} goals conceded, about {1}% of on-target shots saved.':' uz primljene golove: {0}, obranjeno oko {1}% šuteva u okvir gola.',
+'{0} won, {1} drawn, {2} lost.':'Pobjede: {0}, neriješeno: {1}, porazi: {2}.',' Average score {0} : {1}.':' Prosječni rezultat {0} : {1}.',
+'{0} goals from {1} shots ({2}%) against {3} xG: finishing {4} chance quality ({5} over {6} games).':(a)=>`${hrPl(a[0],'gol','gola','golova')} iz ${hrPl(a[1],'šuta','šuta','šuteva')} (${a[2]}%) uz ${a[3]} xG: realizacija ${a[4]} ${a[4]==='u skladu s'?'kvalitetom':'kvalitete'} prilika (${a[5]}, broj utakmica: ${a[6]}).`,
+'Best vs {0} ({1}), worst vs {2} ({3}).':'Najbolja: {0} ({1}), najslabija: {2} ({3}).','Most shots vs {0} ({1}), fewest vs {2} ({3}); average {4} per game.':'Najviše šuteva: {0} ({1}), najmanje: {2} ({3}); prosjek {4} po utakmici.',
+'Best: {0} {1}/{2} ({3} vs xG). Weakest: {4} {5}/{6} ({7} vs xG).':'Najbolja: {0} {1}/{2} ({3} prema xG). Najslabija: {4} {5}/{6} ({7} prema xG).',
+'Top scorer {0} {1}/{2}':'Najbolji strijelac: {0} {1}/{2}','; most assists {0} ({1})':'; najviše asistencija: {0} ({1})','; most turnovers {0} ({1}).':'; najviše tehničkih pogrešaka: {0} ({1}).',
+'{0} in total ({1} per game); most in minutes {2}–{3} ({4}).':'Ukupno {0} ({1} po utakmici); najviše od {2}. do {3}. minute ({4}).',
+'{0} ball{1} won in the {2} game{3} where steals were logged ({4} per game)':(a)=>`${hrPl(a[0],'osvojena lopta','osvojene lopte','osvojenih lopti')}; broj utakmica u kojima su bilježene: ${a[2]} (${a[4]} po utakmici)`,
+'{0} saves against {1} goals conceded in games with a score: about {2}% saved.':'Utakmice s rezultatom: obrane {0}, primljeni golovi {1}, obranjeno oko {2}%.',
+'{0} goal{1} from {2} shot{3} ({4}%), {5} per game. Chances worth {6} xG: finishing {7} chance quality ({8}).':(a)=>`${hrPl(a[0],'gol','gola','golova')} iz ${hrPl(a[2],'šuta','šuta','šuteva')} (${a[4]}%), ${a[5]} po utakmici. Prilike su vrijedile ${a[6]} xG: realizacija ${a[7]} ${a[7]==='u skladu s'?'kvalitetom':'kvalitete'} prilika (${a[8]}).`,
+"{0}% of the team's goals and {1}% of its shots in the games played.":'{0}% golova i {1}% šuteva ekipe u utakmicama u kojima je igrao.',
+'{0}/{1} vs {2} ({3}).':'{0}/{1}, protivnik: {2} ({3}).',
+'Strongest vs team average: {0} {1}/{2} ({3}% vs team {4}%)':'Najbolja prema prosjeku ekipe: {0} {1}/{2} ({3}%, ekipa {4}%)','. Weakest: {0} {1}/{2} ({3}% vs {4}%).':'. Najslabija: {0} {1}/{2} ({3}%, ekipa {4}%).',
+'Most shots aimed {0}-{1}: {2}/{3} scored.':'Najviše šuteva: {0} {1}, {2}/{3} golova.','top':'gore','middle':'sredina','bottom':'dolje','left':'lijevo','centre':'u sredini','right':'desno',
+'{0} assists':(a)=>hrPl(a[0],'asistencija','asistencije','asistencija'),', most to {0} ({1})':', najviše: {0} ({1})','. Assisted most often by {0} ({1}).':'. Najčešće mu asistira: {0} ({1}).',
+'{0} ball{1} won in {2} game{3}.':(a)=>`${hrPl(a[0],'osvojena lopta','osvojene lopte','osvojenih lopti')}, broj utakmica: ${a[2]}.`,
+'{0} in {1} games ({2} per game).':'Ukupno {0}, broj utakmica: {1} ({2} po utakmici).','{0} saves in {1} games.':(a)=>`${hrPl(a[0],'obrana','obrane','obrana')}, broj utakmica: ${a[1]}.`,
+// headers and page titles
+'Won':'Pobjeda','Lost':'Poraz','Draw':'Neriješeno','Our team':'Naša ekipa','Opponent':'Protivnik','MATCH REPORT · {0}{1}':'IZVJEŠTAJ S UTAKMICE · {0}{1}','{0} vs {1} · page {2} of 3':'{0} – {1} · stranica {2} od 3',
+'GAMES OVERVIEW · {0} GAMES{1}':(a)=>`PREGLED UTAKMICA · ${hrPl(a[0],'UTAKMICA','UTAKMICE','UTAKMICA')}${a[1]}`,'{0} · games overview · page {1} of {2}':'{0} · pregled utakmica · stranica {1} od {2}',' · {0}W {1}D {2}L':(a)=>` · ${hrPl(a[0],'pobjeda','pobjede','pobjeda')}, ${a[1]} neriješeno, ${hrPl(a[2],'poraz','poraza','poraza')}`,'{0}W {1}D {2}L':'{0} pob., {1} ner., {2} por.',
+'PLAYER REPORT · {0} · {1} OF {2} GAMES{3}':'IZVJEŠTAJ ZA IGRAČA · {0} · UTAKMICE: {1} OD {2}{3}','{0} · player report · page {1} of {2}':'{0} · izvještaj za igrača · stranica {1} od {2}',
+'Summary':'Sažetak','Key numbers and findings':'Ključne brojke i zaključci','Results, key numbers and findings':'Rezultati, ključne brojke i zaključci','Key numbers, games and findings':'Ključne brojke, utakmice i zaključci','Where shots were taken and where they went':'Odakle se šutiralo i kamo su šutevi išli','Where they were taken and where they went':'Odakle je šutirao i kamo su šutevi išli','Detail':'Detalji','Zones, game flow, players and goalkeeping':'Zone, tijek utakmice, igrači i vratari','Game by game':'Utakmica po utakmica','Goals vs xG, conversion, turnovers and steals per game':'Golovi i xG, realizacija, tehničke pogreške i osvojene lopte po utakmici','All games together':'Sve utakmice zajedno','Zones, flow and players':'Zone, tijek i igrači','Trend and connections':'Trend i suradnja','Game by game, assists and turnovers':'Po utakmicama, asistencije i tehničke pogreške',
+// scope lines
+'All {0} shots':(a)=>+a[0]===1?'Jedini šut':`Svi šutevi (${a[0]})`,'{0} of {1} shots':'{0} od {1} šuteva',', incl. {0}':', uklj. {0}',' Left out: {0}.':' Izostavljeno: {0}.','{0} without a position':'{0} bez položaja',' {0} from over 12 m drawn at the edge.':' S više od 12 m, prikazano na rubu: {0}.','0° = straight in front. ':'0° = ravno ispred gola. ','{0} off target':'{0} izvan okvira','{0} without a goal cell':'{0} bez polja gola',
+'What is counted':'Što se broji','Shots, conversion and xG include penalties ({0}) and empty-net shots ({1}).':'Šutevi, realizacija i xG uključuju sedmerce ({0}) i šuteve na prazan gol ({1}).',
+'{0} logged with an old app version {1} not used.':'Ne koristi se, zabilježeno starom verzijom aplikacije: {0}.','{0} with an unknown outcome not used.':'Ne koristi se zbog nepoznatog ishoda: {0}.','{0} without a player number {1} in the team numbers but not in the player tables.':'Bez broja igrača: {0}. Ubrojeno u ekipu, ali ne u tablice igrača.','{0} with an unknown zone ({1}) counted at 0.5 xG.':'Nepoznata zona ({1}): {0}, računa se s 0,5 xG.','{0} after minute 60 counted in the last 10-minute period.':'Nakon 60. minute: {0}, ubrojeno u zadnjih 10 minuta.',
+'Save rate = saves ÷ (saves + goals conceded in the final score). Opponent shots that missed or were blocked are not counted.':'Postotak obrana = obrane ÷ (obrane + primljeni golovi iz konačnog rezultata). Promašeni i blokirani šutevi protivnika ne broje se.',
+'Assists count only when the shot was a goal.':'Asistencija se broji samo ako je šut bio gol.','No save rate, because the final score is not entered.':'Nema postotka obrana jer konačni rezultat nije upisan.','Goals are the ones logged in the app ({0}); the final score says {1}.':'Golovi su oni zabilježeni u aplikaciji ({0}); konačni rezultat kaže {1}.','No steals in this file. Older app versions could not log them.':'U ovoj datoteci nema osvojenih lopti. Starije verzije aplikacije nisu ih bilježile.','Top scorers shows the first 6 players; all players are on page 3.':'Najbolji strijelci: prvih 6 igrača; svi igrači su na stranici 3.','Best and weakest zone, and lowest conversion: only zones and 10-minute periods with at least 4 shots.':'Najbolja i najslabija zona te najslabija realizacija: samo zone i razdoblja od 10 minuta s najmanje 4 šuta.','{0} logged event{1} left out as corrections.':'Izostavljeno kao ispravak: {0}.',
+', average score and save rate':', prosječni rezultat i postotak obrana','Won/drawn/lost{0}: only the {1} of {2} games with a final score. All other numbers use all {3} games.':'Omjer pobjeda i poraza{0}: samo utakmice s konačnim rezultatom ({1} od {2}). Sve ostale brojke: sve utakmice ({3}).','No results or save rate, because no final scores are entered.':'Nema omjera pobjeda ni postotka obrana jer konačni rezultati nisu upisani.','Goals are the ones logged in the app. The final score is different in {0} ({1}{2}).':'Golovi su oni zabilježeni u aplikaciji. Konačni rezultat se razlikuje: {0} ({1}{2}).','{0} no steals logged. Older app versions could not log them.':'{0} zabilježenih osvojenih lopti. Starije verzije aplikacije nisu ih bilježile.','Best and weakest zone: only zones with at least 8 shots.':'Najbolja i najslabija zona: samo zone s najmanje 8 šuteva.',
+'What is counted in these numbers: see page 2.':'Što se broji: vidi stranicu 2.','What is counted in these numbers: see page 3.':'Što se broji: vidi stranicu 3.',
+'Games = games where the player has at least one logged shot, assist on a goal, turnover, save or steal. A game played without any of these is not counted, so it does not lower the per-game numbers.':'Utakmice = one u kojima igrač ima barem jedan zabilježen šut, asistenciju za gol, tehničku pogrešku, obranu ili osvojenu loptu. Utakmica bez ičega od toga ne broji se, pa ne smanjuje prosjek po utakmici.','Share of the team: only the games counted for this player.':'Udio u ekipi: samo utakmice koje se broje za ovog igrača.','Strongest and weakest zone: only zones where the player has at least 3 shots.':'Najbolja i najslabija zona: samo zone u kojima igrač ima najmanje 3 šuta.','{0} of {1} {2} no steals logged. Older app versions could not log them.':'Bez zabilježenih osvojenih lopti: {0} od {1}. Starije verzije aplikacije nisu ih bilježile.','Saves only: goals conceded are not logged per goalkeeper, so there is no save rate.':'Samo obrane: primljeni golovi ne bilježe se po vrataru, pa nema postotka obrana.',
+// tiles
+'Goals':'Golovi','scored':'postignuto','Shots':'Šutevi','{0} over a block':'{0} preko bloka','Conversion':'Realizacija','goals ÷ shots':'golovi ÷ šutevi','value of chances':'vrijednost prilika','Goals − xG':'Golovi − xG','above chances':'iznad prilika','below chances':'ispod prilika','{0}% of goals':'{0}% golova','technical faults':'izgubljene lopte','balls won':'osvojeno','GK saves':'Obrane','{0}% save rate':'{0}% obranjeno','Games':'Utakmice','no scores entered':'bez rezultata','Goals per game':'Golovi / utakmica','{0} logged in total':'ukupno {0}','Shots per game':'Šutevi / utakmica','{0} in total':'ukupno {0}','xG per game':'xG / utakmica','{0} per game':'{0} po utakmici','Turnovers per game':'Teh. pogr. / utak.','logged in {0} of {1} games':'bilježeno u {0} od {1}','Save rate':'Postotak obrana','from {0} of {1} games':'utakmice: {0} od {1}','needs scores':'treba rezultate','of {0} loaded':'od {0} učitanih',
+// charts and tables
+'What stands out':'Što se ističe','By half':'Po poluvremenima','{0}. half':'{0}. pol.','Top scorers':'Najbolji strijelci','Player':'Igrač','Goalkeeper':'Vratar','Players':'Igrači','Shot map · {0}/{1} scored':'Karta šuteva · {0}/{1} golova','Goal':'Gol','Miss / saved':'Promašaj','Over a block · number = shirt':'Preko bloka · broj = dres','Over a block':'Preko bloka','Where shots went in the goal (seen from the shooter)':'Kamo su šutevi išli (pogled strijelca)','{0}/{1} scored':'{0}/{1} golova','no shots':'nema šuteva','Off target: {0} shots':'Izvan okvira gola: {0}',
+'Conversion by distance from goal':'Realizacija po udaljenosti od gola','Conversion by shot angle':'Realizacija po kutu šuta','Conversion by shot zone':'Realizacija po zonama','bar = scored %, orange tick = xG per shot':'stupac = % golova, narančasta crta = xG po šutu','Game flow by 10 minutes':'Tijek po 10 minuta','bar = scored %, TO = turnovers':'stupac = % golova, TP = teh. pogreške','{0} TO':'{0} TP',
+'Players with a shot, assist, turnover or steal. Penalties included. Saves are under Goalkeeping.':'Igrači sa šutom, asistencijom, teh. pogreškom ili osvojenom loptom. Uključeni sedmerci.','Players with a shot, assist, turnover or steal. Penalties included. Saves are under Goalkeepers.':'Sa šutom, asistencijom, TP (teh. pogreška) ili OL (osvojena lopta). Uključeni sedmerci. Obrane: Vratari.','{0} saves, {1} goals conceded: {2}% save rate':'Obrane {0}, primljeni golovi {1}: {2}% obranjeno','Opponent shots that missed or were blocked are not counted.':'Promašeni i blokirani šutevi protivnika ne broje se.','xG per zone: {0}, minus {1} per blocker.':'xG po zoni: {0}, minus {1} po igraču u bloku.',
+'Goals (bars) and xG (line) per game':'Golovi (stupci) i xG (linija) po utakmici','Goals, lost game':'Golovi, poraz','Conversion per game':'Realizacija po utakmici','Turnovers, saves, steals per game':'Teh. pogreške, obrane, osvojene lopte','average {0}%':'prosjek {0}%','Game flow by 10 minutes, all games':'Tijek po 10 minuta, sve utakmice',' Bar = scored %, TO = turnovers.':' Stupac = % golova, TP = tehničke pogreške.','Players, all games':'Svi igrači','Goalkeepers, all games':'Vratari, sve utakmice','Games = games with at least one logged shot, assist, turnover or steal. xG per zone: {0}, minus {1} per blocker.':'Utakmice = one s barem jednim šutom, asistencijom, teh. pogreškom ili osvojenom loptom. xG po zoni: {0}, minus {1} po igraču u bloku.',
+'no events':'bez unosa','Conversion by zone vs team':'Realizacija po zonama i ekipa',' Team = all loaded games, incl. this player.':' Ekipa = sve učitane utakmice, s ovim igračem.','bar = player, grey tick = team':'stupac = igrač, siva crta = ekipa','{0}/{1} · {2}% (team {3}%)':'{0}/{1} · {2}% (ekipa {3}%)','By distance from goal':'Po udaljenosti od gola','By shot angle':'Po kutu šuta','Shots (light), goals (dark) and xG (line) per game':'Šutevi (svijetlo), golovi (tamno) i xG (linija) po utakmici','All loaded games are shown; an empty column means no shots logged for this player.':'Prikazane su sve učitane utakmice; prazan stupac znači da igrač nema zabilježenih šuteva.','None logged':'Nema zabilježenih','First 8 of {0} players shown.':'Prikazano prvih 8 od {0} igrača.','Assisted by ({0} of {1} goals)':'Asistirali su mu ({0} od {1} golova)','Assists given ({0})':'Njegove asistencije ({0})','Turnovers per game ({0})':'Teh. pogreške po utakmici ({0})',
+// short table headings
+'t:Shots':'Šutevi','t:Goals':'Golovi','t:Conv.':'Real.','t:TO':'TP','t:Saves':'Obrane','t:Steals':'Osv. lopte','t:Steals*':'OL','t:Ast':'As.','t:Assists':'Asist.','t:Turnovers':'Teh. pogr.','t:1st':'1. pol.','t:2nd':'2. pol.','t:Date':'Datum','t:Score':'Rezultat','t:Result':'Ishod','t:Games':'Utak.','t:Per game':'Po utak.','Team goals':'Gol. ekipe','Saves':'Obrane',
+// page controls
+'Single game':'Jedna utakmica','Overview of several games':'Pregled više utakmica','📖 User guide':'📖 Upute','Match report builder':'Izvještaj s utakmice','Drop a game CSV from the tagging tool, add the final score and export a three-page PDF.':'Učitajte CSV utakmice iz aplikacije za statistiku, dodajte konačni rezultat i izvezite PDF od tri stranice.','Drop game CSV here':'Povucite CSV utakmice ovamo','or click to choose a file':'ili kliknite za odabir datoteke','Final score (us : them)':'Konačni rezultat (mi : oni)','Export PDF':'Izvezi PDF','Preparing export…':'Priprema izvoza…','Corrections: leave out wrongly logged events':'Ispravci: izostavite pogrešno zabilježene unose',"Tick an event to leave it out of the report. Use this when the logged goals don't match the official score.":'Označite unos da ga izostavite iz izvještaja. Koristite kad zabilježeni golovi ne odgovaraju službenom rezultatu.','Settings: xG values and roster':'Postavke: xG vrijednosti i popis igrača','Roster:':'Popis igrača:','(or simply':'(ili samo','Settings are remembered in this browser.':'Postavke se pamte u ovom pregledniku.','No game loaded yet':'Nema učitane utakmice','Drop a CSV export above, or click the box to choose one. The report appears here.':'Povucite CSV u okvir iznad ili kliknite okvir za odabir. Izvještaj se prikazuje ovdje.',
+'Choose or drop a CSV file':'Odaberite ili povucite CSV datoteku','Choose or drop CSV files':'Odaberite ili povucite CSV datoteke','Our goals':'Naši golovi','Their goals':'Njihovi golovi','Pages':'Stranice','Date':'Datum','Language':'Jezik',
+'Games overview':'Pregled utakmica','Drop the CSV files of several games, add each final score and export a four-page overview PDF. Settings are shared with the single-game page.':'Učitajte CSV datoteke više utakmica, dodajte konačne rezultate i izvezite PDF pregled od četiri stranice. Postavke su zajedničke sa stranicom za jednu utakmicu.','Drop game CSVs here':'Povucite CSV datoteke ovamo','or click to choose files (several at once)':'ili kliknite za odabir (može više odjednom)','Overview title':'Naslov pregleda','e.g. November games':'npr. Utakmice u studenom','File':'Datoteka','Score (us : them)':'Rezultat (mi : oni)','Scores give the win/loss record and the save rate. Games without a score still count for shots and players. Games are remembered in this browser and shared with the Player page.':'Rezultati daju omjer pobjeda i poraza te postotak obrana. Utakmice bez rezultata i dalje se broje za šuteve i igrače. Utakmice se pamte u ovom pregledniku i zajedničke su sa stranicom Igrač.','Remove all games':'Ukloni sve utakmice','Settings: xG values and roster (shared with the single-game page)':'Postavke: xG vrijednosti i popis igrača (zajedničke sa stranicom za jednu utakmicu)','No games loaded yet':'Nema učitanih utakmica','Drop two or more CSV exports above. The overview appears here.':'Povucite dvije ili više CSV datoteka u okvir iznad. Pregled se prikazuje ovdje.',
+'Player report':'Izvještaj za igrača','Uses the same games as the overview page. Pick a player to see their numbers across those games and export a three-page PDF.':'Koristi iste utakmice kao stranica za pregled. Odaberite igrača da vidite njegove brojke iz tih utakmica i izvezete PDF od tri stranice.','Export all players (ZIP)':'Izvezi sve igrače (ZIP)','These games are shared with the overview page and remembered in this browser.':'Ove su utakmice zajedničke sa stranicom za pregled i pamte se u ovom pregledniku.','Settings: xG values and roster (shared with the other pages)':'Postavke: xG vrijednosti i popis igrača (zajedničke s ostalim stranicama)','Load games here or on the overview page, then pick a player.':'Učitajte utakmice ovdje ili na stranici za pregled, a zatim odaberite igrača.',
+'Report page {0}':'Stranica izvještaja {0}','Overview page {0}':'Stranica pregleda {0}','Player report page {0}':'Stranica izvještaja za igrača {0}',
+'Corrections: leave out wrongly logged events ({0} left out)':'Ispravci: izostavite pogrešno zabilježene unose (izostavljeno: {0})',' · assist ':' · asistencija ',' · no assist':' · bez asistencije','Minus per blocker':'Minus po igraču u bloku','That file has no Ishod column. Is it a game export?':'Datoteka nema stupac Ishod. Je li to izvoz utakmice?','Skipped (no Ishod column): {0}':'Preskočeno (nema stupca Ishod): {0}','{0} game{1} loaded. Drop more to add them.':'Učitano utakmica: {0}. Povucite još datoteka da ih dodate.','Remove':'Ukloni','Games ({0} loaded)':'Utakmice (učitano: {0})',' · {0} goal{1}':(a)=>' · '+hrPl(a[0],'gol','gola','golova'),' · {0} save{1}':(a)=>' · '+hrPl(a[0],'obrana','obrane','obrana'),' · {0} steal{1}':(a)=>' · '+hrPl(a[0],'osvojena lopta','osvojene lopte','osvojenih lopti'),
+'Building PDF…':'Izrada PDF-a…','PDF saved.':'PDF je spremljen.','Save cancelled.':'Spremanje je otkazano.','A save is already open. Try again in a moment.':'Spremanje je već otvoreno. Pokušajte ponovno za trenutak.','Could not save the PDF here. Try again, or open the page in a browser.':'PDF se ovdje ne može spremiti. Pokušajte ponovno ili otvorite stranicu u pregledniku.','Could not save the PDF here. Try again.':'PDF se ovdje ne može spremiti. Pokušajte ponovno.','Could not save the file here. Try again.':'Datoteka se ovdje ne može spremiti. Pokušajte ponovno.','Ready.':'Spremno.','PDF library did not load. Reload the page.':'PDF biblioteka nije učitana. Ponovno učitajte stranicu.','PDF export is not available in this view.':'Izvoz u PDF nije dostupan u ovom prikazu.','PDF library did not load (needs internet). Reload the page.':'PDF biblioteka nije učitana (treba internet). Ponovno učitajte stranicu.','Too many games to remember in this browser; they stay loaded until you close the page.':'Previše utakmica za pamćenje u ovom pregledniku; ostaju učitane dok ne zatvorite stranicu.','Building {0} of {1}: {2}…':'Izrada {0} od {1}: {2}…','Packing ZIP…':'Pakiranje ZIP-a…','ZIP with {0} player PDFs saved.':'ZIP je spremljen (PDF-ova igrača: {0}).',
+'{0}_vs_{1}_{2}.pdf':'{0}_vs_{1}_{2}_HR.pdf','{0}_overview_{1}.pdf':'{0}_overview_{1}_HR.pdf','{0}_player_{1}.pdf':'{0}_player_{1}_HR.pdf','{0}_player_{1}_{2}.pdf':'{0}_player_{1}_{2}_HR.pdf','{0}_players_{1}.zip':'{0}_players_{1}_HR.zip'
+};
+// plural forms: 1, 2-4, 5+ (used by pl)
+const HR_FORMS = {'penalties':['sedmerac','sedmerca','sedmeraca'],'empty-net shots (no position)':['šut na prazan gol (bez položaja)','šuta na prazan gol (bez položaja)','šuteva na prazan gol (bez položaja)'],'shots':['šut','šuta','šuteva'],'rows':['redak','retka','redaka'],'opponent shots':['šut protivnika','šuta protivnika','šuteva protivnika'],'games':['utakmica','utakmice','utakmica'],'games have':['utakmica nema','utakmice nemaju','utakmica nema'],'loaded games':['učitane utakmice','učitanih utakmica','učitanih utakmica']};
+const tls = (k, a = []) => { const h = LANG === 'hr' ? HR[k] : undefined; return h === undefined ? String(k).replace(/\{(\d+)\}/g, (m, i) => (i in a ? a[i] : m)) : typeof h === 'function' ? h(a) : h.replace(/\{(\d+)\}/g, (m, i) => (i in a ? a[i] : m)); };
+const keyOf = (st) => st.reduce((o, s, i) => o + (i ? `{${i - 1}}` : '') + s, '');
+const tl = (st, ...a) => tls(keyOf(st), a);                                    // text
+const tlh = (st, ...a) => { const k = keyOf(st); return LANG === 'hr' && HR['t:' + k] ? HR['t:' + k] : tls(k.replace('*', ''), a); };  // table heading, short form
+const dec = (v) => (LANG === 'hr' ? String(v).replace('.', ',') : String(v));  // decimal comma in Croatian
+const live = {}; const say = (id, fn) => { live[id] = fn; document.getElementById(id).textContent = fn(); };
+const statics = [];
+{ const wk = document.createTreeWalker(document.querySelector('.wrap'), NodeFilter.SHOW_TEXT); while (wk.nextNode()) { const n = wk.currentNode, m = /^(\s*)([\s\S]*?)(\s*)$/.exec(n.nodeValue); if (m[2]) statics.push((t) => { n.nodeValue = m[1] + t(m[2].replace(/\s+/g, ' ')) + m[3]; }); }
+  document.querySelectorAll('.wrap [aria-label], .wrap [placeholder]').forEach((el) => ['aria-label', 'placeholder'].forEach((at) => { const v = el.getAttribute(at); if (v) statics.push((t) => el.setAttribute(at, t(v))); }));
+  const ttl = document.title; statics.push((t) => { document.title = t(ttl); }); }
+const langBtns = [...document.querySelectorAll('.lang button')];
+const lockLang = (on) => langBtns.forEach((b) => { b.disabled = on; });
+function applyLang() {
+  document.documentElement.lang = LANG; document.getElementById('guide').href = LANG === 'hr' ? 'upute.pdf' : 'guide.pdf'; statics.forEach((f) => f((k) => tls(k)));
+  Object.keys(live).forEach((id) => { document.getElementById(id).textContent = live[id](); });
+  langBtns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.lang === LANG)));
+}
+applyLang();
+
 const DEFAULT_ROSTER = "player_id;name;team;season;number;from;to\nP001;Nikola Krivošija;Nexe 2;2026/27;1;;\nP002;Matko Rotim;Nexe 2;2026/27;2;;\nP003;Fran Trošelj;Nexe 2;2026/27;4;;\nP004;Jakov Ćurak;Nexe 2;2026/27;6;;\nP005;Josip Čulo;Nexe 2;2026/27;7;;\nP006;Gabrijel Markota;Nexe 2;2026/27;8;;\nP007;Lukas Palković;Nexe 2;2026/27;9;;\nP008;Ivano Krivošija;Nexe 2;2026/27;10;;\nP009;Petar Barišić;Nexe 2;2026/27;11;;\nP010;Predrag Serdar;Nexe 2;2026/27;12;;\nP011;Roko Božić;Nexe 2;2026/27;13;;\nP012;Vedran Stošić;Nexe 2;2026/27;16;;\nP013;Jovan Jovicevic;Nexe 2;2026/27;17;;\nP014;Stjepan Javorček;Nexe 2;2026/27;19;;\nP015;Nikola Komak;Nexe 2;2026/27;20;;\nP016;Šimun Košturjak;Nexe 2;2026/27;21;;\nP017;Nikša Dozet;Nexe 2;2026/27;22;;\nP018;Karlo Perić;Nexe 2;2026/27;23;;\nP019;Ivan Miletić;Nexe 2;2026/27;25;;\nP020;Niko Kovač;Nexe 2;2026/27;27;;\n";
 const DEFAULT_XG = {'3p':0.7,'3v':0.6,'2k':0.7,'3g':0.85,'1k':0.4,'7p':0.75,'4v':0.45};
-const ZONE_NAMES = {'3p':'Centre, from the line','2k':'Wing, wide angle','3v':'9 m shot','7p':'Penalty (7 m)','1k':'Wing, narrow angle','3g':'Empty net','4v':'9 m shot, wide'};
+const ZONE_NAMES = new Proxy({'3p':'Centre, from the line','2k':'Wing, wide angle','3v':'9 m shot','7p':'Penalty (7 m)','1k':'Wing, narrow angle','3g':'Empty net','4v':'9 m shot, wide'}, {get: (o, k) => (o[k] === undefined ? undefined : tls(o[k]))});
 const ZONE_ORDER = ['3p','2k','3v','4v','7p','1k','3g'];
 const W = 1123, H = 794, M = 40, NPAGES = 3;
 const C = {ink:'#16202c', mut:'#667180', line:'#d9dee6', soft:'#f2f4f7', goal:'#2f6fdf', miss:'#d64545', xg:'#e08a1e', band:'#10263d', ok:'#1a8a3a', team:'#9aa3ad'};
@@ -125,7 +221,7 @@ try {
   if (saved) { Object.assign(state.xg, saved.xg || {}); if (typeof saved.blkAdj === 'number') state.blkAdj = saved.blkAdj; if (saved.roster) state.roster = saved.roster; if (saved.team) $('team').value = saved.team; }
 } catch (e) {}
 const persist = () => { try { localStorage.setItem('mrb-settings', JSON.stringify({xg: state.xg, blkAdj: state.blkAdj, roster: state.roster, team: $('team').value})); } catch (e) {} };
-const saveGames = () => { try { localStorage.setItem('mrb-games', JSON.stringify(state.games.map(({id, file, text, opp, date, us, them}) => ({id, file, text, opp, date, us, them})))); } catch (e) { $('msg').textContent = 'Too many games to remember in this browser; they stay loaded until you close the page.'; } };
+const saveGames = () => { try { localStorage.setItem('mrb-games', JSON.stringify(state.games.map(({id, file, text, opp, date, us, them}) => ({id, file, text, opp, date, us, them})))); } catch (e) { say('msg', () => tl`Too many games to remember in this browser; they stay loaded until you close the page.`); } };
 
 /* ---------- parsing ---------- */
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -185,22 +281,22 @@ function showUnknown() {
   const box = document.getElementById('unk'); if (!box) return;
   const list = [...ROSTER.unknown.values()];
   box.hidden = !list.length;
-  box.textContent = list.length ? `Not in the roster: ${list.slice(0, 12).map((u) => `#${u.n} (${u.where})`).join(', ')}${list.length > 12 ? ` and ${list.length - 12} more` : ''}. Add them to roster.csv or Settings.` : '';
+  box.textContent = list.length ? tl`Not in the roster: ${list.slice(0, 12).map((u) => `#${u.n} (${u.where})`).join(', ')}${list.length > 12 ? tl` and ${list.length - 12} more` : ''}. Add them to roster.csv or Settings.` : '';
 }
 function rosterStatus() {
   const s = document.getElementById('rstat'), ta = document.getElementById('roster'); if (!s) return;
-  if (ROSTER.fileRows) { s.textContent = `Using roster.csv from the website (${ROSTER.fileRows.length} rows). Edit that file in GitHub to change the roster; the box below is ignored.`; ta.disabled = true; }
-  else { s.textContent = 'No roster.csv found next to this page, so the roster below is used (saved in this browser).'; ta.disabled = false; }
+  if (ROSTER.fileRows) { s.textContent = tl`Using roster.csv from the website (${ROSTER.fileRows.length} rows). Edit that file in GitHub to change the roster; the box below is ignored.`; ta.disabled = true; }
+  else { s.textContent = tl`No roster.csv found next to this page, so the roster below is used (saved in this browser).`; ta.disabled = false; }
 }
 function loadRosterFile(after) {
   applyRoster(); rosterStatus();
   try { fetch('roster.csv', {cache: 'no-store'}).then((r) => (r.ok ? r.text() : '')).then((t) => { const rows = parseRoster(t); if (rows.length) { ROSTER.fileRows = rows; $('roster').value = t; applyRoster(); rosterStatus(); after(); } }).catch(() => {}); } catch (e) {}
 }
 const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-const fmtDate = (iso, short) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || ''); if (!m) return iso || '—'; return short ? `${+m[3]} ${MON[+m[2] - 1]}` : `${+m[3]} ${MON[+m[2] - 1]} ${m[1]}`; };
+const fmtDate = (iso, short) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || ''); if (!m) return iso || '—'; if (LANG === 'hr') return short ? `${+m[3]}. ${+m[2]}.` : `${+m[3]}. ${+m[2]}. ${m[1]}.`; return short ? `${+m[3]} ${MON[+m[2] - 1]}` : `${+m[3]} ${MON[+m[2] - 1]} ${m[1]}`; };
 const pct = (a, b) => (b ? Math.round(100 * a / b) : 0);
-const sgn = (v) => (v > 0.05 ? '+' : v < -0.05 ? '−' : '') + Math.abs(v).toFixed(1);
-const f1 = (v) => (Math.round(v * 10) / 10).toFixed(1);
+const sgn = (v) => (v > 0.05 ? '+' : v < -0.05 ? '−' : '') + dec(Math.abs(v).toFixed(1));
+const f1 = (v) => dec((Math.round(v * 10) / 10).toFixed(1));
 const sum = (a, f) => a.reduce((s, x) => s + f(x), 0);
 
 /* ---------- model ---------- */
@@ -245,7 +341,7 @@ function playerStats(Mo, n) {
   const zones = [...new Set([...ZONE_ORDER, ...ps.map((s) => s.zone)])].filter((z) => ps.some((s) => s.zone === z));
   P.zones = zones.map((z) => { const s = ps.filter((x) => x.zone === z), t = shots.filter((x) => x.zone === z); return {z, n: s.length, g: sum(s, (x) => x.g), xg: sum(s, (x) => x.xg), tn: t.length, tg: sum(t, (x) => x.g)}; });
   const tg = {}; ps.forEach((s) => { const k = s.tgt || '?'; tg[k] = tg[k] || {n: 0, g: 0}; tg[k].n++; tg[k].g += s.g; }); P.targets = tg;
-  const bins = [[-1, 7, 'up to 7 m'], [7, 9, '7–9 m'], [9, 10.5, '9–10.5 m'], [10.5, 99, 'over 10.5 m']];
+  const bins = [[-1, 7, tl`up to 7 m`], [7, 9, '7–9 m'], [9, 10.5, tl`9–10.5 m`], [10.5, 99, tl`over 10.5 m`]];
   P.dist = bins.map(([a, b, l]) => { const s = ps.filter((x) => x.x !== null && x.y !== null && Math.hypot(x.x - 10, x.y) > a && Math.hypot(x.x - 10, x.y) <= b); return {l, n: s.length, g: sum(s, (x) => x.g)}; });
   P.angle = angleBins(ps);
   P.q = scopes(ps);
@@ -258,25 +354,25 @@ function playerStats(Mo, n) {
 }
 function findings(P) {
   const F = []; const G = Math.max(1, P.gp);
-  if (P.sh) { const fin = P.gx >= 1 ? 'above' : P.gx <= -1 ? 'below' : 'in line with';
-    F.push(['Scoring', `${P.goals} goal${P.goals === 1 ? '' : 's'} from ${P.sh} shot${P.sh === 1 ? '' : 's'} (${pct(P.goals, P.sh)}%), ${f1(P.goals / G)} per game. Chances worth ${f1(P.xg)} xG: finishing ${fin} chance quality (${sgn(P.gx)}).`]);
-    if (P.teamGoals) F.push(['Share of the team', `${pct(P.goals, P.teamGoals)}% of the team's goals and ${pct(P.sh, P.teamShots)}% of its shots in the games played.`]);
-    const best = P.played.reduce((a, b) => (b.goals > a.goals ? b : a)); F.push(['Best game', `${best.goals}/${best.sh} vs ${best.g.opp || '—'} (${fmtDate(best.g.date, true)}).`]);
+  if (P.sh) { const fin = P.gx >= 1 ? tl`above` : P.gx <= -1 ? tl`below` : tl`in line with`;
+    F.push([tl`Scoring`, tl`${P.goals} goal${P.goals === 1 ? '' : 's'} from ${P.sh} shot${P.sh === 1 ? '' : 's'} (${pct(P.goals, P.sh)}%), ${f1(P.goals / G)} per game. Chances worth ${f1(P.xg)} xG: finishing ${fin} chance quality (${sgn(P.gx)}).`]);
+    if (P.teamGoals) F.push([tl`Share of the team`, tl`${pct(P.goals, P.teamGoals)}% of the team's goals and ${pct(P.sh, P.teamShots)}% of its shots in the games played.`]);
+    const best = P.played.reduce((a, b) => (b.goals > a.goals ? b : a)); F.push([tl`Best game`, tl`${best.goals}/${best.sh} vs ${best.g.opp || '—'} (${fmtDate(best.g.date, true)}).`]);
     const zq = P.zones.filter((z) => z.n >= 3).map((z) => ({...z, d: pct(z.g, z.n) - pct(z.tg, z.tn)}));
     if (zq.length) { const b = zq.reduce((a, c) => (c.d > a.d ? c : a)), w = zq.reduce((a, c) => (c.d < a.d ? c : a));
-      F.push(['Shot zones', `Strongest vs team average: ${ZONE_NAMES[b.z] || b.z} ${b.g}/${b.n} (${pct(b.g, b.n)}% vs team ${pct(b.tg, b.tn)}%)` + (w.z !== b.z ? `. Weakest: ${ZONE_NAMES[w.z] || w.z} ${w.g}/${w.n} (${pct(w.g, w.n)}% vs ${pct(w.tg, w.tn)}%).` : '.')]); }
+      F.push([tl`Shot zones`, tl`Strongest vs team average: ${ZONE_NAMES[b.z] || b.z} ${b.g}/${b.n} (${pct(b.g, b.n)}% vs team ${pct(b.tg, b.tn)}%)` + (w.z !== b.z ? tl`. Weakest: ${ZONE_NAMES[w.z] || w.z} ${w.g}/${w.n} (${pct(w.g, w.n)}% vs ${pct(w.tg, w.tn)}%).` : '.')]); }
     const tq = Object.entries(P.targets).filter(([k]) => /^[TMB][LCR]$/.test(k)).sort((a, b) => b[1].n - a[1].n)[0];
-    if (tq) F.push(['Favourite target', `Most shots aimed ${({T: 'top', M: 'middle', B: 'bottom'})[tq[0][0]]}-${({L: 'left', C: 'centre', R: 'right'})[tq[0][1]]}: ${tq[1].g}/${tq[1].n} scored.`]); }
-  if (P.astG.length || P.recv.length) F.push(['Assists', `${P.astG.length} assists` + (P.to[0] ? `, most to ${P.to[0].who} (${P.to[0].v})` : '') + (P.from[0] ? `. Assisted most often by ${P.from[0].who} (${P.from[0].v}).` : '.')]);
-  if (P.stl.length) { const sg = P.played.filter((p) => p.st).length; F.push(['Steals', `${P.stl.length} ball${P.stl.length === 1 ? '' : 's'} won in ${sg} game${sg === 1 ? '' : 's'}.`]); }
-  F.push(['Turnovers', `${P.tos.length} in ${P.gp} games (${f1(P.tos.length / G)} per game).`]);
-  if (P.sv.length) F.push(['Goalkeeping', `${P.sv.length} saves in ${P.played.filter((p) => p.sv).length} games.`]);
+    if (tq) F.push([tl`Favourite target`, tl`Most shots aimed ${({T: tl`top`, M: tl`middle`, B: tl`bottom`})[tq[0][0]]}-${({L: tl`left`, C: tl`centre`, R: tl`right`})[tq[0][1]]}: ${tq[1].g}/${tq[1].n} scored.`]); }
+  if (P.astG.length || P.recv.length) F.push([tl`Assists`, tl`${P.astG.length} assists` + (P.to[0] ? tl`, most to ${P.to[0].who} (${P.to[0].v})` : '') + (P.from[0] ? tl`. Assisted most often by ${P.from[0].who} (${P.from[0].v}).` : '.')]);
+  if (P.stl.length) { const sg = P.played.filter((p) => p.st).length; F.push([tl`Steals`, tl`${P.stl.length} ball${P.stl.length === 1 ? '' : 's'} won in ${sg} game${sg === 1 ? '' : 's'}.`]); }
+  F.push([tl`Turnovers`, tl`${P.tos.length} in ${P.gp} games (${f1(P.tos.length / G)} per game).`]);
+  if (P.sv.length) F.push([tl`Goalkeeping`, tl`${P.sv.length} saves in ${P.played.filter((p) => p.sv).length} games.`]);
   return F.slice(0, 9);
 }
 
 // Shot angle from the centre line, in degrees: 0 = straight in front of the goal, 90 = on the goal line (same as Kut_st in the CSV). Penalties are left out: they are always 0.
 const ANGLES = [[0, 25, '0–25°'], [25, 45, '25–45°'], [45, 75, '45–75°'], [75, 91, 'over 75°']];
-const angleBins = (list) => ANGLES.map(([a, b, l]) => { const s = list.filter((x) => { if (x.x === null || x.y === null || x.zone === '7p') return false; const d = Math.atan2(Math.abs(x.x - 10), Math.max(x.y, 0.0001)) * 180 / Math.PI; return d >= a && d < b; }); return {l, n: s.length, g: s.reduce((t, x) => t + x.g, 0)}; });
+const angleBins = (list) => ANGLES.map(([a, b, l]) => { const s = list.filter((x) => { if (x.x === null || x.y === null || x.zone === '7p') return false; const d = Math.atan2(Math.abs(x.x - 10), Math.max(x.y, 0.0001)) * 180 / Math.PI; return d >= a && d < b; }); return {l: tls(l), n: s.length, g: s.reduce((t, x) => t + x.g, 0)}; });
 
 /* ---------- svg helpers ---------- */
 const T = (x, y, txt, o = {}) => `<text x="${x}" y="${y}" font-size="${o.fs || 12}" fill="${o.c || C.ink}"${o.a ? ` text-anchor="${o.a}"` : ''}${o.w ? ` font-weight="${o.w}"` : ''}>${esc(txt)}</text>`;
@@ -285,13 +381,13 @@ const L = (x1, y1, x2, y2, c = C.line, w = 1, o = '') => `<line x1="${x1}" y1="$
 function wrap(txt, maxW, fs) { const cw = fs * 0.52; const words = txt.split(' '); const lines = []; let cur = ''; for (const w of words) { if ((cur + ' ' + w).trim().length * cw > maxW && cur) { lines.push(cur); cur = w; } else cur = (cur + ' ' + w).trim(); } if (cur) lines.push(cur); return lines; }
 const svgOpen = () => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" font-family="${FONT}">` + R(0, 0, W, H, '#ffffff');
 function header(P, Mo, title, sub, page) {
-  const team = $('team').value || 'Our team';
+  const team = $('team').value || tl`Our team`;
   const dates = Mo.games.map((g) => g.date).filter(Boolean);
   const span = dates.length ? (dates[0] === dates[dates.length - 1] ? fmtDate(dates[0]) : `${fmtDate(dates[0], true)} – ${fmtDate(dates[dates.length - 1])}`) : '';
-  return R(0, 0, W, 78, C.band) + T(M, 30, `PLAYER REPORT · ${team.toUpperCase()} · ${P.gp} OF ${Mo.games.length} GAMES${span ? ' · ' + span.toUpperCase() : ''}`, {fs: 11, c: '#9fb6cf', w: 'bold'})
+  return R(0, 0, W, 78, C.band) + T(M, 30, tl`PLAYER REPORT · ${team.toUpperCase()} · ${P.gp} OF ${Mo.games.length} GAMES${span ? ' · ' + span.toUpperCase() : ''}`, {fs: 11, c: '#9fb6cf', w: 'bold'})
     + T(M, 60, P.who, {fs: 26, c: '#ffffff', w: 'bold'})
     + T(W - M, 30, title, {fs: 13, c: '#ffffff', w: 'bold', a: 'end'}) + T(W - M, 50, sub, {fs: 11, c: '#9fb6cf', a: 'end'})
-    + T(W - M, H - 16, `${P.who} · player report · page ${page} of ${NPAGES}`, {fs: 9, c: C.mut, a: 'end'});
+    + T(W - M, H - 16, tl`${P.who} · player report · page ${page} of ${NPAGES}`, {fs: 9, c: C.mut, a: 'end'});
 }
 function table(x, y, cols, rows, rh = 22, fs = 11.5) {
   const tw = cols.reduce((a, c) => a + c.w, 0); let s = R(x, y, tw, rh, C.soft); let cx = x;
@@ -318,102 +414,102 @@ function goalGrid(targets, gx, gy, cw, ch) {
   let s = ''; const inGoal = Object.entries(targets).filter(([k]) => /^[TMB][LCR]$/.test(k)); const mx = Math.max(1, ...inGoal.map(([, v]) => v.n));
   ['T', 'M', 'B'].forEach((r, i) => ['L', 'C', 'R'].forEach((c, j) => { const v = targets[r + c]; const x = gx + 8 + j * cw, y = gy + 8 + i * ch;
     s += R(x + 2, y + 2, cw - 4, ch - 4, v ? C.goal : '#f4f6f9', `rx="4" fill-opacity="${v ? (0.12 + 0.55 * v.n / mx).toFixed(2) : 1}"`);
-    s += T(x + cw / 2, y + ch / 2 + 2, v ? pct(v.g, v.n) + '%' : '—', {fs: 19, a: 'middle', w: 'bold'}) + T(x + cw / 2, y + ch / 2 + 20, v ? `${v.g}/${v.n} scored` : 'no shots', {fs: 10.5, a: 'middle', c: C.mut}); }));
+    s += T(x + cw / 2, y + ch / 2 + 2, v ? pct(v.g, v.n) + '%' : '—', {fs: 19, a: 'middle', w: 'bold'}) + T(x + cw / 2, y + ch / 2 + 20, v ? tl`${v.g}/${v.n} scored` : tl`no shots`, {fs: 10.5, a: 'middle', c: C.mut}); }));
   s += `<path d="M${gx},${gy + 8 + 3 * ch} V${gy} H${gx + 16 + 3 * cw} V${gy + 8 + 3 * ch}" fill="none" stroke="#555" stroke-width="6"/>`;
-  const out = targets.OUT; s += T(gx + 8 + 1.5 * cw, gy + 3 * ch + 30, `Off target: ${out ? out.n : 0} shots`, {fs: 11.5, a: 'middle', c: C.mut});
+  const out = targets.OUT; s += T(gx + 8 + 1.5 * cw, gy + 3 * ch + 30, tl`Off target: ${out ? out.n : 0} shots`, {fs: 11.5, a: 'middle', c: C.mut});
   return s;
 }
 
 /* ---------- what is counted: every chart says which shots it uses and which it leaves out ---------- */
-const pl = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+const pl = (n, one, many) => (LANG === 'hr' && HR_FORMS[many] ? hrPl(n, ...HR_FORMS[many]) : `${n} ${n === 1 ? one : many}`);
 function scopes(shots) {
   const n = shots.length, isPen = (s) => s.zone === '7p', noPos = shots.filter((s) => s.x === null || s.y === null), pen = shots.filter(isPen).length;
   const penPos = pen - noPos.filter(isPen).length, off = shots.filter((s) => s.tgt === 'OUT').length, cell = shots.filter((s) => /^[TMB][LCR]$/.test(s.tgt)).length;
-  const line = (k, incl, out) => `${k === n ? `All ${n} shots` : `${k} of ${n} shots`}${incl ? `, incl. ${pl(incl, 'penalty', 'penalties')}` : ''}.${out.length ? ` Left out: ${out.join(', ')}.` : ''}`;
-  const np = noPos.length ? [noPos.every((s) => s.zone === '3g') ? pl(noPos.length, 'empty-net shot (no position)', 'empty-net shots (no position)') : `${noPos.length} without a position`] : [];
+  const line = (k, incl, out) => `${k === n ? tl`All ${n} shots` : tl`${k} of ${n} shots`}${incl ? tl`, incl. ${pl(incl, 'penalty', 'penalties')}` : ''}.${out.length ? tl` Left out: ${out.join(', ')}.` : ''}`;
+  const np = noPos.length ? [noPos.every((s) => s.zone === '3g') ? pl(noPos.length, 'empty-net shot (no position)', 'empty-net shots (no position)') : tl`${noPos.length} without a position`] : [];
   const far = shots.filter((s) => s.y !== null && s.y > 12.2).length;
   const cellPen = shots.filter((s) => isPen(s) && /^[TMB][LCR]$/.test(s.tgt)).length;
   return {
-    map: line(n - noPos.length, penPos, np) + (far ? ` ${pl(far, 'shot', 'shots')} from over 12 m drawn at the edge.` : ''),
-    dist: line(n - noPos.length, penPos, np), angle: '0° = straight in front. ' + line(n - noPos.length - penPos, 0, (penPos ? [pl(penPos, 'penalty', 'penalties')] : []).concat(np)),
-    goal: line(cell, cellPen, [...(off ? [`${off} off target`] : []), ...(n - cell - off ? [`${n - cell - off} without a goal cell`] : [])]),
+    map: line(n - noPos.length, penPos, np) + (far ? tl` ${pl(far, 'shot', 'shots')} from over 12 m drawn at the edge.` : ''),
+    dist: line(n - noPos.length, penPos, np), angle: tl`0° = straight in front. ` + line(n - noPos.length - penPos, 0, (penPos ? [pl(penPos, 'penalty', 'penalties')] : []).concat(np)),
+    goal: line(cell, cellPen, [...(off ? [tl`${off} off target`] : []), ...(n - cell - off ? [tl`${n - cell - off} without a goal cell`] : [])]),
     all: line(n, pen, []), pen, empty: shots.filter((s) => s.zone === '3g').length };
 }
 const sub = (x, y, txt, fs = 10) => T(x, y, txt, {fs, c: C.mut});
 function notesBlock(notes, x, y, w, cols = 1) {
   const cw = (w - (cols - 1) * 30) / cols, L1 = notes.map((n) => wrap('• ' + n, cw, 10)), total = L1.reduce((a, l) => a + l.length, 0);
-  let s = T(x, y, 'What is counted', {fs: 13, w: 'bold'}), c = 0, k = 0, max = 0;
+  let s = T(x, y, tl`What is counted`, {fs: 13, w: 'bold'}), c = 0, k = 0, max = 0;
   L1.forEach((ls) => { if (c < cols - 1 && k && k + ls.length / 2 > total / cols) { c++; k = 0; } ls.forEach((ln, i) => { s += T(x + c * (cw + 30) + (i ? 7 : 0), y + 17 + k * 13, ln, {fs: 10, c: C.mut}); k++; }); max = Math.max(max, k); });
   return {s, h: 17 + max * 13};
 }
-const shotNote = (q) => `Shots, conversion and xG include penalties (${q.pen}) and empty-net shots (${q.empty}).`;
+const shotNote = (q) => tl`Shots, conversion and xG include penalties (${q.pen}) and empty-net shots (${q.empty}).`;
 const KNOWN = ['GOL', 'PROMASAJ', 'OBRANA', 'TEHNICKA', 'OSVOJENA_LOPTA'];
 // raw = all CSV rows before anything is dropped
 function dataNotes(outs, shots) {
   const o = [], opp = outs.filter((x) => x.startsWith('PROTIVNIK')).length, odd = outs.filter((x) => !x.startsWith('PROTIVNIK') && !KNOWN.includes(x)).length;
-  if (opp) o.push(`${pl(opp, 'opponent shot', 'opponent shots')} logged with an old app version ${opp === 1 ? 'is' : 'are'} not used.`);
-  if (odd) o.push(`${pl(odd, 'row', 'rows')} with an unknown outcome not used.`);
-  const nn = shots.filter((s) => s.num === null).length; if (nn) o.push(`${pl(nn, 'shot', 'shots')} without a player number ${nn === 1 ? 'is' : 'are'} in the team numbers but not in the player tables.`);
-  const uz = shots.filter((s) => state.xg[s.zone] === undefined); if (uz.length) o.push(`${pl(uz.length, 'shot', 'shots')} with an unknown zone (${[...new Set(uz.map((s) => s.zone || '?'))].join(', ')}) counted at 0.5 xG.`);
-  const late = shots.filter((s) => s.min > 60).length; if (late) o.push(`${pl(late, 'shot', 'shots')} after minute 60 counted in the last 10-minute period.`);
+  if (opp) o.push(tl`${pl(opp, 'opponent shot', 'opponent shots')} logged with an old app version ${opp === 1 ? 'is' : 'are'} not used.`);
+  if (odd) o.push(tl`${pl(odd, 'row', 'rows')} with an unknown outcome not used.`);
+  const nn = shots.filter((s) => s.num === null).length; if (nn) o.push(tl`${pl(nn, 'shot', 'shots')} without a player number ${nn === 1 ? 'is' : 'are'} in the team numbers but not in the player tables.`);
+  const uz = shots.filter((s) => state.xg[s.zone] === undefined); if (uz.length) o.push(tl`${pl(uz.length, 'shot', 'shots')} with an unknown zone (${[...new Set(uz.map((s) => s.zone || '?'))].join(', ')}) counted at 0.5 xG.`);
+  const late = shots.filter((s) => s.min > 60).length; if (late) o.push(tl`${pl(late, 'shot', 'shots')} after minute 60 counted in the last 10-minute period.`);
   return o;
 }
-const SAVE_NOTE = 'Save rate = saves ÷ (saves + goals conceded in the final score). Opponent shots that missed or were blocked are not counted.';
+const saveNote = () => tl`Save rate = saves ÷ (saves + goals conceded in the final score). Opponent shots that missed or were blocked are not counted.`;
 
 /* ---------- pages ---------- */
 function page1(P, Mo) {
-  let s = svgOpen() + header(P, Mo, 'Summary', 'Key numbers, games and findings', 1); const G = Math.max(1, P.gp);
-  const tiles = [['Games', P.gp, `of ${Mo.games.length} loaded`], ['Goals', P.goals, `${f1(P.goals / G)} per game`], ['Shots', P.sh, `${f1(P.sh / G)} per game`], ['Conversion', P.sh ? pct(P.goals, P.sh) + '%' : '—', 'goals ÷ shots'],
-    ['xG', f1(P.xg), 'value of chances'], ['Goals − xG', P.sh ? sgn(P.gx) : '—', P.sh ? (P.gx >= 0 ? 'above chances' : 'below chances') : ''], ['Assists', P.astG.length, `${f1(P.astG.length / G)} per game`],
-    P.sv.length ? ['GK saves', P.sv.length, `${f1(P.sv.length / G)} per game`] : ['Turnovers', P.tos.length, `${f1(P.tos.length / G)} per game`], ['Steals', P.stl.length, 'balls won']];
+  let s = svgOpen() + header(P, Mo, tl`Summary`, tl`Key numbers, games and findings`, 1); const G = Math.max(1, P.gp);
+  const tiles = [[tl`Games`, P.gp, tl`of ${Mo.games.length} loaded`], [tl`Goals`, P.goals, tl`${f1(P.goals / G)} per game`], [tl`Shots`, P.sh, tl`${f1(P.sh / G)} per game`], [tl`Conversion`, P.sh ? pct(P.goals, P.sh) + '%' : '—', tl`goals ÷ shots`],
+    ['xG', f1(P.xg), tl`value of chances`], [tl`Goals − xG`, P.sh ? sgn(P.gx) : '—', P.sh ? (P.gx >= 0 ? tl`above chances` : tl`below chances`) : ''], [tl`Assists`, P.astG.length, tl`${f1(P.astG.length / G)} per game`],
+    P.sv.length ? [tl`GK saves`, P.sv.length, tl`${f1(P.sv.length / G)} per game`] : [tl`Turnovers`, P.tos.length, tl`${f1(P.tos.length / G)} per game`], [tl`Steals`, P.stl.length, tl`balls won`]];
   const tw = (W - 2 * M - (tiles.length - 1) * 10) / tiles.length;
-  tiles.forEach(([k, v, d], i) => { const x = M + i * (tw + 10), y = 98; s += R(x, y, tw, 86, C.soft, 'rx="6"') + T(x + 10, y + 20, k, {fs: 10.5, c: C.mut}) + T(x + 10, y + 54, v, {fs: 27, w: 'bold', c: k === 'Goals − xG' && P.sh ? (P.gx >= 0 ? C.ok : C.miss) : C.ink}) + T(x + 10, y + 74, d, {fs: 9.5, c: C.mut}); });
-  s += T(M, 214, 'Game by game', {fs: 15, w: 'bold'});
+  tiles.forEach(([k, v, d], i) => { const x = M + i * (tw + 10), y = 98; s += R(x, y, tw, 86, C.soft, 'rx="6"') + T(x + 10, y + 20, k, {fs: 10.5, c: C.mut}) + T(x + 10, y + 54, v, {fs: 27, w: 'bold', c: k === tl`Goals − xG` && P.sh ? (P.gx >= 0 ? C.ok : C.miss) : C.ink}) + T(x + 10, y + 74, d, {fs: 9.5, c: C.mut}); });
+  s += T(M, 214, tl`Game by game`, {fs: 15, w: 'bold'});
   const rows = Mo.games.length; const rh = Math.max(15, Math.min(21, Math.floor(250 / (rows + 1))));
-  const cols = [{t: 'Date', w: 84, al: 'l'}, {t: 'Opponent', w: 160, al: 'l'}, {t: 'Score', w: 70}, {t: 'Shots', w: 62}, {t: 'Goals', w: 62, b: true}, {t: 'Conv.', w: 64}, {t: 'xG', w: 60}, {t: 'Goals − xG', w: 90}, {t: 'Assists', w: 70}, {t: 'Turnovers', w: 84}, {t: 'Steals', w: 60}, {t: P.sv.length ? 'Saves' : 'Team goals', w: 90}];
+  const cols = [{t: tlh`Date`, w: 84, al: 'l'}, {t: tlh`Opponent`, w: 160, al: 'l'}, {t: tlh`Score`, w: 70}, {t: tlh`Shots`, w: 62}, {t: tlh`Goals`, w: 62, b: true}, {t: tlh`Conv.`, w: 64}, {t: 'xG', w: 60}, {t: tlh`Goals − xG`, w: 90}, {t: tlh`Assists`, w: 70}, {t: tlh`Turnovers`, w: 84}, {t: tlh`Steals`, w: 60}, {t: P.sv.length ? tl`Saves` : tl`Team goals`, w: 90}];
   s += table(M, 222, cols, P.per.map((p) => { const d = p.goals - p.xg; const out = !(p.sh || p.ast || p.to || p.sv || p.st);
-    return [fmtDate(p.g.date, true), p.g.opp || '—', p.us !== null && p.them !== null ? `${p.us}:${p.them}` : '—', out ? {t: 'no events', c: C.mut} : p.sh, out ? '' : p.goals, p.sh ? pct(p.goals, p.sh) + '%' : '—', p.sh ? f1(p.xg) : '—',
+    return [fmtDate(p.g.date, true), p.g.opp || '—', p.us !== null && p.them !== null ? `${p.us}:${p.them}` : '—', out ? {t: tlh`no events`, c: C.mut} : p.sh, out ? '' : p.goals, p.sh ? pct(p.goals, p.sh) + '%' : '—', p.sh ? f1(p.xg) : '—',
       p.sh ? {t: sgn(d), c: d >= 1 ? C.ok : d <= -1.5 ? C.miss : C.ink} : '—', out ? '' : p.ast, out ? '' : p.to, out ? '' : p.st, P.sv.length ? p.sv : p.teamGoals]; }), rh, rh < 19 ? 10.5 : 11.5);
-  let y = 222 + rh * (rows + 1) + 34; s += T(M, y, 'What stands out', {fs: 15, w: 'bold'}); y += 24;
+  let y = 222 + rh * (rows + 1) + 34; s += T(M, y, tl`What stands out`, {fs: 15, w: 'bold'}); y += 24;
   const F = findings(P); const colW = (W - 2 * M - 30) / 2; const half = Math.ceil(F.length / 2); const yy = [y, y];
   F.forEach(([b, t], i) => { const c = i < half ? 0 : 1; const x = M + c * (colW + 30); let cy = yy[c];
     s += `<circle cx="${x + 4}" cy="${cy - 4}" r="3" fill="${C.goal}"/>` + T(x + 14, cy, b, {fs: 12, w: 'bold'}); cy += 16;
     wrap(t, colW - 20, 11.5).forEach((ln) => { s += T(x + 14, cy, ln, {fs: 11.5, c: '#333c48'}); cy += 15; }); yy[c] = cy + 8; });
   const nb = notesBlock(countNotes(P, Mo), M, 0, W - 2 * M, 2), top = H - 26 - nb.h; P.notesOn1 = Math.max(...yy) + 4 < top - 12;
-  s += P.notesOn1 ? notesBlock(countNotes(P, Mo), M, top, W - 2 * M, 2).s : sub(M, H - 16, 'What is counted in these numbers: see page 3.', 9);
+  s += P.notesOn1 ? notesBlock(countNotes(P, Mo), M, top, W - 2 * M, 2).s : sub(M, H - 16, tl`What is counted in these numbers: see page 3.`, 9);
   return s + '</svg>';
 }
 function countNotes(P, Mo) {
-  const N = Mo.games.length, n = ['Games = games where the player has at least one logged shot, assist on a goal, turnover, save or steal. A game played without any of these is not counted, so it does not lower the per-game numbers.'];
-  if (P.sh) n.push(shotNote(P.q), 'Share of the team: only the games counted for this player.', 'Strongest and weakest zone: only zones where the player has at least 3 shots.');
-  n.push('Assists count only when the shot was a goal.');
-  const ns = N - new Set(Mo.all.filter((e) => e.out === 'OSVOJENA_LOPTA').map((e) => e.game)).size; if (ns) n.push(`${ns} of ${pl(N, 'loaded game', 'loaded games')} ${ns === 1 ? 'has' : 'have'} no steals logged. Older app versions could not log them.`);
-  if (P.sv.length) n.push('Saves only: goals conceded are not logged per goalkeeper, so there is no save rate.');
+  const N = Mo.games.length, n = [tl`Games = games where the player has at least one logged shot, assist on a goal, turnover, save or steal. A game played without any of these is not counted, so it does not lower the per-game numbers.`];
+  if (P.sh) n.push(shotNote(P.q), tl`Share of the team: only the games counted for this player.`, tl`Strongest and weakest zone: only zones where the player has at least 3 shots.`);
+  n.push(tl`Assists count only when the shot was a goal.`);
+  const ns = N - new Set(Mo.all.filter((e) => e.out === 'OSVOJENA_LOPTA').map((e) => e.game)).size; if (ns) n.push(tl`${ns} of ${pl(N, 'loaded game', 'loaded games')} ${ns === 1 ? 'has' : 'have'} no steals logged. Older app versions could not log them.`);
+  if (P.sv.length) n.push(tl`Saves only: goals conceded are not logged per goalkeeper, so there is no save rate.`);
   return n.concat(dataNotes([], P.ps));
 }
 function page2(P, Mo) {
-  let s = svgOpen() + header(P, Mo, 'Shots', 'Where they were taken and where they went', 2);
-  s += T(M, 100, `Shot map · ${P.goals}/${P.sh} scored`, {fs: 14, w: 'bold'}) + sub(M, 115, P.q.map);
+  let s = svgOpen() + header(P, Mo, tl`Shots`, tl`Where they were taken and where they went`, 2);
+  s += T(M, 100, tl`Shot map · ${P.goals}/${P.sh} scored`, {fs: 14, w: 'bold'}) + sub(M, 115, P.q.map);
   s += court(P.ps, M, 122, 560);
   const ly = 122 + 14.5 * 28;
-  s += `<circle cx="${M + 6}" cy="${ly + 16}" r="6" fill="${C.goal}"/>` + T(M + 18, ly + 20, 'Goal', {fs: 11, c: C.mut}) + `<circle cx="${M + 76}" cy="${ly + 16}" r="6" fill="#fff" stroke="${C.miss}" stroke-width="2"/>` + T(M + 88, ly + 20, 'Miss / saved', {fs: 11, c: C.mut})
-    + `<circle cx="${M + 186}" cy="${ly + 16}" r="9" fill="none" stroke="#8a929c" stroke-dasharray="2 2"/>` + T(M + 200, ly + 20, 'Over a block', {fs: 11, c: C.mut});
-  const gx = 650; s += T(gx, 100, 'Where shots went in the goal (seen from the shooter)', {fs: 14, w: 'bold'}) + sub(gx, 115, P.q.goal);
+  s += `<circle cx="${M + 6}" cy="${ly + 16}" r="6" fill="${C.goal}"/>` + T(M + 18, ly + 20, tl`Goal`, {fs: 11, c: C.mut}) + `<circle cx="${M + 76}" cy="${ly + 16}" r="6" fill="#fff" stroke="${C.miss}" stroke-width="2"/>` + T(M + 88, ly + 20, tl`Miss / saved`, {fs: 11, c: C.mut})
+    + `<circle cx="${M + 186}" cy="${ly + 16}" r="9" fill="none" stroke="#8a929c" stroke-dasharray="2 2"/>` + T(M + 200, ly + 20, tl`Over a block`, {fs: 11, c: C.mut});
+  const gx = 650; s += T(gx, 100, tl`Where shots went in the goal (seen from the shooter)`, {fs: 14, w: 'bold'}) + sub(gx, 115, P.q.goal);
   s += goalGrid(P.targets, gx, 126, 140, 70);
-  const zy = 410; s += T(gx, zy - 10, 'Conversion by zone vs team', {fs: 14, w: 'bold'}) + sub(gx, zy + 5, P.q.all + ' Team = all loaded games, incl. this player.') + T(gx + 210, zy - 10, 'bar = player, grey tick = team', {fs: 10, c: C.mut});
+  const zy = 410; s += T(gx, zy - 10, tl`Conversion by zone vs team`, {fs: 14, w: 'bold'}) + sub(gx, zy + 5, P.q.all + tl` Team = all loaded games, incl. this player.`) + T(gx + 210, zy - 10, tl`bar = player, grey tick = team`, {fs: 10, c: C.mut});
   const zx = gx + 150, zw = 170;
   P.zones.forEach((z, i) => { const y = zy + 14 + i * 28; s += T(gx, y + 15, `${z.z} · ${ZONE_NAMES[z.z] || z.z}`, {fs: 11}) + R(zx, y + 3, zw, 16, '#eef1f5', 'rx="3"') + R(zx, y + 3, zw * z.g / z.n, 16, C.goal, 'rx="3"')
-    + (z.tn ? L(zx + zw * z.tg / z.tn, y, zx + zw * z.tg / z.tn, y + 22, '#555', 3) : '') + T(zx + zw + 8, y + 15, `${z.g}/${z.n} · ${pct(z.g, z.n)}% (team ${pct(z.tg, z.tn)}%)`, {fs: 10.5, c: C.mut}); });
-  const dy = Math.max(zy + 30 + P.zones.length * 28, 640); s += T(gx, dy - 5, 'By distance from goal', {fs: 14, w: 'bold'}) + sub(gx, dy + 9, P.q.dist);
-  P.dist.forEach((d, i) => { const y = dy + 15 + i * 24; s += T(gx, y + 13, d.l, {fs: 11}) + R(zx, y + 2, zw, 14, '#eef1f5', 'rx="3"') + R(zx, y + 2, d.n ? zw * d.g / d.n : 0, 14, C.goal, 'rx="3"') + T(zx + zw + 8, y + 13, d.n ? `${pct(d.g, d.n)}% · ${d.g}/${d.n}` : 'no shots', {fs: 10.5, c: C.mut}); });
-  s += T(M, dy - 5, 'By shot angle', {fs: 14, w: 'bold'}) + sub(M, dy + 9, P.q.angle);
-  P.angle.forEach((d, i) => { const y = dy + 15 + i * 24; s += T(M, y + 13, d.l, {fs: 11}) + R(M + 150, y + 2, zw, 14, '#eef1f5', 'rx="3"') + R(M + 150, y + 2, d.n ? zw * d.g / d.n : 0, 14, C.goal, 'rx="3"') + T(M + 150 + zw + 8, y + 13, d.n ? `${pct(d.g, d.n)}% · ${d.g}/${d.n}` : 'no shots', {fs: 10.5, c: C.mut}); });
+    + (z.tn ? L(zx + zw * z.tg / z.tn, y, zx + zw * z.tg / z.tn, y + 22, '#555', 3) : '') + T(zx + zw + 8, y + 15, tl`${z.g}/${z.n} · ${pct(z.g, z.n)}% (team ${pct(z.tg, z.tn)}%)`, {fs: 10.5, c: C.mut}); });
+  const dy = Math.max(zy + 30 + P.zones.length * 28, 640); s += T(gx, dy - 5, tl`By distance from goal`, {fs: 14, w: 'bold'}) + sub(gx, dy + 9, P.q.dist);
+  P.dist.forEach((d, i) => { const y = dy + 15 + i * 24; s += T(gx, y + 13, d.l, {fs: 11}) + R(zx, y + 2, zw, 14, '#eef1f5', 'rx="3"') + R(zx, y + 2, d.n ? zw * d.g / d.n : 0, 14, C.goal, 'rx="3"') + T(zx + zw + 8, y + 13, d.n ? `${pct(d.g, d.n)}% · ${d.g}/${d.n}` : tl`no shots`, {fs: 10.5, c: C.mut}); });
+  s += T(M, dy - 5, tl`By shot angle`, {fs: 14, w: 'bold'}) + sub(M, dy + 9, P.q.angle);
+  P.angle.forEach((d, i) => { const y = dy + 15 + i * 24; s += T(M, y + 13, d.l, {fs: 11}) + R(M + 150, y + 2, zw, 14, '#eef1f5', 'rx="3"') + R(M + 150, y + 2, d.n ? zw * d.g / d.n : 0, 14, C.goal, 'rx="3"') + T(M + 150 + zw + 8, y + 13, d.n ? `${pct(d.g, d.n)}% · ${d.g}/${d.n}` : tl`no shots`, {fs: 10.5, c: C.mut}); });
   return s + '</svg>';
 }
 function page3(P, Mo) {
-  let s = svgOpen() + header(P, Mo, 'Trend and connections', 'Game by game, assists and turnovers', 3);
+  let s = svgOpen() + header(P, Mo, tl`Trend and connections`, tl`Game by game, assists and turnovers`, 3);
   const per = P.per; const G = per.length; const gx0 = M + 30, gw = W - 2 * M - 40, gh = 220, gy = 132;
-  s += T(M, 100, 'Shots (light), goals (dark) and xG (line) per game', {fs: 14, w: 'bold'}) + sub(M, 115, (P.sh ? P.q.all + ' ' : '') + 'All loaded games are shown; an empty column means no shots logged for this player.');
+  s += T(M, 100, tl`Shots (light), goals (dark) and xG (line) per game`, {fs: 14, w: 'bold'}) + sub(M, 115, (P.sh ? P.q.all + ' ' : '') + tl`All loaded games are shown; an empty column means no shots logged for this player.`);
   const mx = Math.max(4, ...per.map((p) => Math.max(p.sh, p.xg))) * 1.15; const Yg = (v) => gy + gh - gh * v / mx; const bw = gw / Math.max(1, G);
   const step = mx > 20 ? 5 : mx > 8 ? 2 : 1;
   for (let t = 0; t <= mx; t += step) s += L(gx0, Yg(t), gx0 + gw, Yg(t), '#eceff3') + T(gx0 - 6, Yg(t) + 4, t, {fs: 10, c: C.mut, a: 'end'});
@@ -424,18 +520,18 @@ function page3(P, Mo) {
   const pts = per.map((p, i) => `${gx0 + i * bw + bw / 2},${Yg(p.xg)}`).join(' ');
   s += `<polyline points="${pts}" fill="none" stroke="${C.xg}" stroke-width="2.5"/>` + per.map((p, i) => `<circle cx="${gx0 + i * bw + bw / 2}" cy="${Yg(p.xg)}" r="3.5" fill="${C.xg}"/>`).join('');
   const by = 430, bw2 = 240, cx1 = M, cx2 = M + 360, cx3 = M + 720;
-  const list = (x, title, items, col) => { let o = T(x, by, title, {fs: 14, w: 'bold'}); if (!items.length) return o + T(x, by + 26, 'None logged', {fs: 11.5, c: C.mut});
-    const mv = Math.max(...items.map((i) => i.v)); if (items.length > 8) o += sub(x, by + 14 + 8 * 26 + 12, `First 8 of ${items.length} players shown.`); items.slice(0, 8).forEach((it, i) => { const y = by + 14 + i * 26; o += T(x, y + 14, it.who, {fs: 11.5}) + R(x + 130, y + 3, (bw2 - 30) * it.v / mv, 15, col, 'rx="2"') + T(x + 136 + (bw2 - 30) * it.v / mv, y + 15, it.v, {fs: 11, c: C.mut}); }); return o; };
-  s += list(cx1, `Assisted by (${P.recv.length} of ${P.goals} goals)`, P.from, '#7fa5ea');
-  s += list(cx2, `Assists given (${P.astG.length})`, P.to, C.goal);
-  s += T(cx3, by, `Turnovers per game (${P.tos.length})`, {fs: 14, w: 'bold'});
+  const list = (x, title, items, col) => { let o = T(x, by, title, {fs: 14, w: 'bold'}); if (!items.length) return o + T(x, by + 26, tl`None logged`, {fs: 11.5, c: C.mut});
+    const mv = Math.max(...items.map((i) => i.v)); if (items.length > 8) o += sub(x, by + 14 + 8 * 26 + 12, tl`First 8 of ${items.length} players shown.`); items.slice(0, 8).forEach((it, i) => { const y = by + 14 + i * 26; o += T(x, y + 14, it.who, {fs: 11.5}) + R(x + 130, y + 3, (bw2 - 30) * it.v / mv, 15, col, 'rx="2"') + T(x + 136 + (bw2 - 30) * it.v / mv, y + 15, it.v, {fs: 11, c: C.mut}); }); return o; };
+  s += list(cx1, tl`Assisted by (${P.recv.length} of ${P.goals} goals)`, P.from, '#7fa5ea');
+  s += list(cx2, tl`Assists given (${P.astG.length})`, P.to, C.goal);
+  s += T(cx3, by, tl`Turnovers per game (${P.tos.length})`, {fs: 14, w: 'bold'});
   const mt = Math.max(1, ...per.map((p) => p.to)); const tb = (W - M - cx3) / Math.max(1, G);
   per.forEach((p, i) => { const x = cx3 + i * tb, h = 140 * p.to / mt; s += R(x + tb * 0.2, by + 170 - h, tb * 0.6, h, C.miss, 'rx="2"') + T(x + tb / 2, by + 165 - h, p.to, {fs: 10.5, a: 'middle', c: C.miss})
     + T(x + tb / 2, by + 186, G > 6 ? fmtDate(p.g.date, true).split(' ')[0] : (p.g.opp || '—').slice(0, 9), {fs: 9.5, a: 'middle', c: C.mut}); });
   s += L(cx3, by + 170, W - M, by + 170, '#9aa3ad');
   if (!P.notesOn1) s += notesBlock(countNotes(P, Mo), M, 684, W - 2 * M, 2).s;
-  const xs = Object.entries(state.xg).map(([k, v]) => `${k} ${v}`).join(' · ');
-  s += T(M, H - 16, `xG per zone: ${xs}, minus ${state.blkAdj} per blocker.`, {fs: 9, c: C.mut});
+  const xs = Object.entries(state.xg).map(([k, v]) => `${k} ${dec(v)}`).join(' · ');
+  s += T(M, H - 16, tl`xG per zone: ${xs}, minus ${dec(state.blkAdj)} per blocker.`, {fs: 9, c: C.mut});
   return s + '</svg>';
 }
 
@@ -446,7 +542,7 @@ function render() {
   $('games').hidden = !has; renderGames();
   const Mo = model();
   const sel = $('player'); const prev = state.player;
-  sel.replaceChildren(...Mo.list.map((p) => { const o = new Option(`${p.who}${p.g ? ` · ${p.g} goal${p.g === 1 ? '' : 's'}` : p.sv ? ` · ${p.sv} save${p.sv === 1 ? '' : 's'}` : p.st ? ` · ${p.st} steal${p.st === 1 ? '' : 's'}` : ''}`, String(p.n)); return o; }));
+  sel.replaceChildren(...Mo.list.map((p) => { const o = new Option(`${p.who}${p.g ? tl` · ${p.g} goal${p.g === 1 ? '' : 's'}` : p.sv ? tl` · ${p.sv} save${p.sv === 1 ? '' : 's'}` : p.st ? tl` · ${p.st} steal${p.st === 1 ? '' : 's'}` : ''}`, String(p.n)); return o; }));
   if (!Mo.list.some((p) => p.n === prev)) state.player = Mo.list[0] ? Mo.list[0].n : null;
   if (state.player !== null) sel.value = String(state.player);
   sel.disabled = !Mo.list.length;
@@ -455,19 +551,19 @@ function render() {
   if (!has || state.player === null) { $('sheets').replaceChildren(); $('pdf').disabled = true; return; }
   const P = playerStats(Mo, state.player);
   pages = [page1(P, Mo), page2(P, Mo), page3(P, Mo)];
-  $('sheets').innerHTML = pages.map((p, i) => `<div class="sheet" aria-label="Player report page ${i + 1}">${p}</div>`).join('');
+  $('sheets').innerHTML = pages.map((p, i) => `<div class="sheet" aria-label="${tl`Player report page ${i + 1}`}">${p}</div>`).join('');
   $('pdf').disabled = !window.jspdf;
 }
 let gamesSig = '';
 function renderGames() {
-  $('gsum').textContent = `Games (${state.games.length} loaded)`;
+  $('gsum').textContent = tl`Games (${state.games.length} loaded)`;
   const sig = state.games.map((g) => g.id).join('|'); if (sig === gamesSig) return; gamesSig = sig;
   $('gbody').replaceChildren(...[...state.games].sort((a, b) => (a.date || '').localeCompare(b.date || '')).map((g) => {
     const tr = document.createElement('tr');
     const td = (el, cls) => { const c = document.createElement('td'); if (cls) c.className = cls; if (el) c.append(...[].concat(el)); return c; };
     const inp = (key, type, label) => { const i = document.createElement('input'); i.type = type || 'text'; i.value = g[key] || ''; i.setAttribute('aria-label', label); i.addEventListener('input', () => { g[key] = i.value; saveGames(); render(); }); return i; };
-    const rm = document.createElement('button'); rm.className = 'ghost'; rm.textContent = 'Remove'; rm.addEventListener('click', () => { state.games = state.games.filter((x) => x !== g); saveGames(); render(); });
-    tr.append(td(document.createTextNode(g.file), 'f'), td(inp('opp', 'text', 'Opponent')), td(inp('date', 'date', 'Date')), td([inp('us', 'text', 'Our goals'), document.createTextNode(' : '), inp('them', 'text', 'Their goals')], 'sc'), td(rm));
+    const rm = document.createElement('button'); rm.className = 'ghost'; rm.textContent = tl`Remove`; rm.addEventListener('click', () => { state.games = state.games.filter((x) => x !== g); saveGames(); render(); });
+    tr.append(td(document.createTextNode(g.file), 'f'), td(inp('opp', 'text', tl`Opponent`)), td(inp('date', 'date', tl`Date`)), td([inp('us', 'text', tl`Our goals`), document.createTextNode(' : '), inp('them', 'text', tl`Their goals`)], 'sc'), td(rm));
     return tr; }));
 }
 let seq = 0;
@@ -481,24 +577,24 @@ function addFiles(files) {
   const list = [...files].filter((f) => /\.csv$/i.test(f.name) || f.type.includes('csv'));
   Promise.all(list.map((f) => f.text().then((t) => ({f, t})))).then((arr) => {
     const bad = arr.filter(({f, t}) => !addGame(f.name, t)).map(({f}) => f.name);
-    $('fname').textContent = bad.length ? `Skipped (no Ishod column): ${bad.join(', ')}` : `${state.games.length} game${state.games.length === 1 ? '' : 's'} loaded. Drop more to add them.`;
+    say('fname', () => bad.length ? tl`Skipped (no Ishod column): ${bad.join(', ')}` : tl`${state.games.length} game${state.games.length === 1 ? '' : 's'} loaded. Drop more to add them.`);
     saveGames(); render();
   });
 }
 try { (JSON.parse(localStorage.getItem('mrb-games') || '[]') || []).forEach((g) => addGame(g.file, g.text, g)); } catch (e) {}
-if (state.games.length) $('fname').textContent = `${state.games.length} game${state.games.length === 1 ? '' : 's'} loaded. Drop more to add them.`;
+if (state.games.length) say('fname', () => tl`${state.games.length} game${state.games.length === 1 ? '' : 's'} loaded. Drop more to add them.`);
 function buildSettings() {
   const box = $('xgBox'); box.replaceChildren();
   Object.keys({...DEFAULT_XG, ...state.xg}).forEach((z) => { const l = document.createElement('label'); l.textContent = `${z} · ${ZONE_NAMES[z] || ''}`; const i = document.createElement('input'); i.type = 'number'; i.step = '0.05'; i.min = '0'; i.max = '1'; i.value = state.xg[z];
     i.addEventListener('input', () => { const v = parseFloat(i.value); if (Number.isFinite(v)) { state.xg[z] = v; persist(); render(); } }); l.append(i); box.append(l); });
-  const l = document.createElement('label'); l.textContent = 'Minus per blocker'; const i = document.createElement('input'); i.type = 'number'; i.step = '0.01'; i.min = '0'; i.value = state.blkAdj;
+  const l = document.createElement('label'); l.textContent = tl`Minus per blocker`; const i = document.createElement('input'); i.type = 'number'; i.step = '0.01'; i.min = '0'; i.value = state.blkAdj;
   i.addEventListener('input', () => { const v = parseFloat(i.value); if (Number.isFinite(v)) { state.blkAdj = v; persist(); render(); } }); l.append(i); box.append(l);
   $('roster').value = state.roster;
 }
 $('player').addEventListener('change', () => { state.player = $('player').value; render(); });
 $('roster').addEventListener('input', () => { state.roster = $('roster').value; persist(); applyRoster(); render(); });
 $('team').addEventListener('input', () => { persist(); render(); });
-$('clear').addEventListener('click', () => { state.games = []; saveGames(); $('fname').textContent = 'or click to choose files (several at once)'; render(); });
+$('clear').addEventListener('click', () => { state.games = []; saveGames(); say('fname', () => tl`or click to choose files (several at once)`); render(); });
 const drop = $('drop'), file = $('file');
 drop.addEventListener('click', () => file.click());
 drop.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); file.click(); } });
@@ -520,41 +616,45 @@ async function buildPdf(pgs, scale) {
   for (let i = 0; i < pgs.length; i++) { const png = await svgToPng(pgs[i], scale); if (i) pdf.addPage(); pdf.addImage(png, 'PNG', 0, 0, 297, 210, undefined, 'FAST'); }
   return pdf;
 }
-const errText = (e) => (e && e.code === 'declined' ? 'Save cancelled.' : e && e.code === 'rate_limited' ? 'A save is already open. Try again in a moment.' : 'Could not save the file here. Try again.');
+const errText = (e) => (e && e.code === 'declined' ? tl`Save cancelled.` : e && e.code === 'rate_limited' ? tl`A save is already open. Try again in a moment.` : tl`Could not save the file here. Try again.`);
 $('pdf').addEventListener('click', async () => {
-  const btn = $('pdf'), msg = $('msg'); btn.disabled = true; msg.textContent = 'Building PDF…';
+  const btn = $('pdf'), msg = $('msg'); btn.disabled = true; lockLang(true); say('msg', () => tl`Building PDF…`);
   try {
     const pdf = await buildPdf(pages, 2.5);
     const who = $('player').selectedOptions[0] ? $('player').selectedOptions[0].textContent.split(' · ')[0] : 'player';
-    const name = `${safe($('team').value) || 'Team'}_player_${safe(who)}.pdf`;
+    const name = tl`${safe($('team').value) || 'Team'}_player_${safe(who)}.pdf`;
     if (downloads) await downloads.save({filename: name, data: pdf.output('blob')}); else pdf.save(name);
-    msg.textContent = 'PDF saved.';
-  } catch (e) { msg.textContent = errText(e); }
-  btn.disabled = false;
+    say('msg', () => tl`PDF saved.`);
+  } catch (e) { say('msg', () => errText(e)); }
+  lockLang(false); btn.disabled = false;
 });
 $('pdfAll').addEventListener('click', async () => {
-  const btn = $('pdfAll'), one = $('pdf'), msg = $('msg'); btn.disabled = true; one.disabled = true;
+  const btn = $('pdfAll'), one = $('pdf'), msg = $('msg'); btn.disabled = true; lockLang(true); one.disabled = true;
   try {
     const Mo = model(); const zip = new window.JSZip(); const team = safe($('team').value) || 'Team';
     for (let i = 0; i < Mo.list.length; i++) {
-      const p = Mo.list[i]; msg.textContent = `Building ${i + 1} of ${Mo.list.length}: ${p.who}…`;
+      const p = Mo.list[i]; say('msg', () => tl`Building ${i + 1} of ${Mo.list.length}: ${p.who}…`);
       const P = playerStats(Mo, p.n); const pdf = await buildPdf([page1(P, Mo), page2(P, Mo), page3(P, Mo)], 2.2);
-      zip.file(`${team}_player_${String(shirtOf(p.n)).padStart(2, '0')}_${safe(p.who.replace(/^[#\d/]+\s*/, '')) || 'player'}.pdf`, pdf.output('arraybuffer'));
+      zip.file(tl`${team}_player_${String(shirtOf(p.n)).padStart(2, '0')}_${safe(p.who.replace(/^[#\d/]+\s*/, '')) || 'player'}.pdf`, pdf.output('arraybuffer'));
       await new Promise((r) => setTimeout(r, 0));
     }
-    msg.textContent = 'Packing ZIP…';
+    say('msg', () => tl`Packing ZIP…`);
     const blob = await zip.generateAsync({type: 'blob'});
     const dates = Mo.games.map((g) => g.date).filter(Boolean).sort();
-    const name = `${team}_players_${dates.length ? dates[0] + '_to_' + dates[dates.length - 1] : Mo.games.length + '_games'}.zip`;
+    const name = tl`${team}_players_${dates.length ? dates[0] + '_to_' + dates[dates.length - 1] : Mo.games.length + '_games'}.zip`;
     if (downloads) await downloads.save({filename: name, data: blob});
     else { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000); }
-    msg.textContent = `ZIP with ${Mo.list.length} player PDFs saved.`;
-  } catch (e) { msg.textContent = errText(e); }
-  btn.disabled = false; one.disabled = !window.jspdf; render();
+    say('msg', () => tl`ZIP with ${Mo.list.length} player PDFs saved.`);
+  } catch (e) { say('msg', () => errText(e)); }
+  lockLang(false); btn.disabled = false; one.disabled = !window.jspdf; render();
 });
-$('msg').textContent = window.jspdf ? '' : 'PDF library did not load (needs internet). Reload the page.';
+say('msg', () => window.jspdf ? '' : tl`PDF library did not load (needs internet). Reload the page.`);
 if (window.claude && window.claude.use) window.claude.use('downloads').then((d) => { downloads = d; }).catch(() => {});
 
+langBtns.forEach((b) => b.addEventListener('click', () => {
+  LANG = b.dataset.lang; try { localStorage.setItem('mrb-lang', LANG); } catch (e) {}
+  const r = $('roster').value; buildSettings(); $('roster').value = r; rosterStatus(); gamesSig = ''; render(); applyLang();
+}));
 buildSettings();
 loadRosterFile(() => render());
 render();
